@@ -1,0 +1,43 @@
+import os, shutil, modal
+
+app = modal.App("rig-fetch")
+vol = modal.Volume.from_name("rig-vol")
+MOD = "/vol/models"
+
+IMG = (modal.Image.debian_slim(python_version="3.11")
+       .pip_install("huggingface_hub[hf_transfer]"))
+
+FILES = [
+    ("andro-flock/LUSTIFY-SDXL-NSFW-checkpoint-v2-0-INPAINTING",
+     "lustifySDXLNSFW_v20-inpainting.safetensors", "lustifySDXL.safetensors"),
+    ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+     "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+     "wan2.2_ti2v_5B_fp16.safetensors"),
+    ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+     "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+     "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+    ("Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+     "split_files/vae/wan2.2_vae.safetensors", "wan2.2_vae.safetensors"),
+]
+
+
+@app.function(image=IMG, volumes={"/vol": vol},
+              secrets=[modal.Secret.from_name("hf")], timeout=7200)
+def fetch():
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    from huggingface_hub import hf_hub_download
+    os.makedirs(MOD, exist_ok=True)
+    for repo, src, dst in FILES:
+        out = os.path.join(MOD, dst)
+        if os.path.exists(out):
+            print("skip", dst)
+            continue
+        p = hf_hub_download(repo, src, token=os.environ["HF_TOKEN"],
+                            local_dir="/tmp/dl")
+        shutil.move(p, out)
+        print("got", dst, os.path.getsize(out))
+    vol.commit()
+
+
+if __name__ == "__main__":
+    fetch.remote()

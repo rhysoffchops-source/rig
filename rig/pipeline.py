@@ -1,0 +1,119 @@
+import os, shutil, subprocess, time
+from rig.app import app, vol, jobs, OUT, REJ, image, VOL, fail
+from rig.engine import Engine
+from rig.persona import scene as scenemod
+
+THRESH = 0.45
+
+@app.function(image=image, volumes={VOL: vol}, timeout=14400)
+def run_job(job_id, spec):
+    e = Engine()
+    try:
+        base = spec.get("base", "lustify")
+        c = scenemod.card(spec["card"])
+        outdir = os.path.join(OUT, job_id)
+        os.makedirs(outdir, exist_ok=True)
+        beats = scenemod.plan(c, n=spec.get("beats", 6), seed=spec.get("seed", 0))
+        jobs[job_id] = {"state": "running", "stages": [], "kind": spec["kind"]}
+
+        stills = []
+        for b in beats:
+            p = scenemod.prompt(c, b)[:1500]
+            files = _retry(lambda: e.still.remote(
+                job_id, base, p, c["negative"],
+                spec["seed"] + b["i"], spec["w"], spec["h"]))
+            if not files:
+                continue
+            local = os.path.join(outdir, str(b["i"]).zfill(3) + "_raw.png")
+            raw = _fetch(files[0])
+            d = _retry(lambda: e.detail.remote(
+                job_id, base, raw, spec["seed"] + b["i"]))
+            if not d:
+                continue
+            det = os.path.join(outdir, str(b["i"]).zfill(3) + ".png")
+            _pull(d[0], det)
+            stills.append((b, det))
+
+        if spec["kind"] == "stills":
+            jobs[job_id] = {**jobs[job_id], "state": "done",
+                            "artifacts": [s[1] for s in stills]}
+            vol.commit()
+            return
+
+        from rig.video import chain
+        SEG_FRAMES, SEG_FPS, TARGET_S = 81, 16, 15
+        n_seg = max(1, min(3, int(TARGET_S * SEG_FPS / SEG_FRAMES)))
+        segs, kept, prev = [], [], None
+        for b, det in stills[:n_seg]:
+            s = _retry(lambda: e.video_segment.remote(
+                job_id, base, open(det, "rb").read(), scenemod.prompt(c, b)[:1500],
+                spec["seed"] + b["i"]))
+            if not s:
+                continue
+            mp4 = os.path.join(outdir, str(b["i"]).zfill(3) + "_seg.mp4")
+            _pull(s[0], mp4)
+            segs.append(mp4)
+
+        for s in segs:
+            if prev:
+                a = chain.last_frame(prev, "/tmp/a.png")
+                b2 = chain.last_frame(s, "/tmp/b.png")
+                if chain.similarity(a, b2) < THRESH:
+                    os.replace(s, os.path.join(REJ, os.path.basename(s)))
+                    continue
+            kept.append(s)
+            prev = s
+
+        if kept:
+            joined = os.path.join(outdir, "chain.mp4")
+            chain.join(kept, joined)
+            final = os.path.join(outdir, "final.mp4")
+            post = "/root/rig/video/post.sh"
+            if os.path.exists(post):
+                subprocess.run(["sh", post, joined, final], check=False)
+                if os.path.exists(final):
+                    joined = final
+            jobs[job_id] = {**jobs[job_id], "state": "done", "artifacts": [joined]}
+        else:
+            jobs[job_id] = {**jobs[job_id], "state": "rejected"}
+        vol.commit()
+    except Exception as ex:
+        fail(job_id, "pipeline", str(ex))
+        vol.commit()
+
+def _retry(fn, n=3, delay=4):
+    for i in range(n):
+        try:
+            return fn()
+        except Exception as ex:
+            if i == n - 1:
+                raise RuntimeError(str(ex))
+            time.sleep(delay * (i + 1))
+
+
+def _pull(rec, dest):
+    vol.reload()
+    if isinstance(rec, dict):
+        name = rec.get("filename", "")
+        sub = rec.get("subfolder", "")
+    else:
+        name, sub = rec, ""
+    src = os.path.join(OUT, "raw", sub, name)
+    if not os.path.exists(src):
+        src = os.path.join(OUT, sub, name)
+    shutil.copyfile(src, dest)
+    return dest
+
+
+def _fetch(rec):
+    vol.reload()
+    if isinstance(rec, dict):
+        name = rec.get("filename", "")
+        sub = rec.get("subfolder", "")
+    else:
+        name, sub = rec, ""
+    src = os.path.join(OUT, "raw", sub, name)
+    if not os.path.exists(src):
+        src = os.path.join(OUT, sub, name)
+    with open(src, "rb") as f:
+        return f.read()
