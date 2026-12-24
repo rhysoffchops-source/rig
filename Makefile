@@ -1,8 +1,8 @@
 BASE ?= lustify
 .PHONY: deploy up down train video prune test
 deploy:
-	.venv/bin/modal deploy rig/api.py
 	.venv/bin/modal deploy rig/cron.py
+	.venv/bin/modal deploy rig/api.py
 up:
 	.venv/bin/modal serve rig/api.py
 down:

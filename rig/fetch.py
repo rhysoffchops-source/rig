@@ -4,6 +4,10 @@ app = modal.App("rig-fetch")
 vol = modal.Volume.from_name("rig-vol")
 MOD = "/vol/models"
 
+IMG_INSIGHT = (modal.Image.debian_slim(python_version="3.11")
+    .apt_install("build-essential", "cmake", "python3-dev", "libgl1", "libglib2.0-0")
+    .pip_install("insightface", "onnxruntime", "numpy<2"))
+
 IMG = (modal.Image.debian_slim(python_version="3.11")
        .pip_install("huggingface_hub[hf_transfer]"))
 
@@ -41,3 +45,15 @@ def fetch():
 
 if __name__ == "__main__":
     fetch.remote()
+
+
+@app.function(image=IMG_INSIGHT, volumes={"/vol": vol}, timeout=3600)
+def fetch_insight():
+    import os
+    os.makedirs("/vol/models/insightface", exist_ok=True)
+    try:
+        from insightface.utils import ensure_available
+    except ImportError:
+        from insightface.utils.storage import ensure_available
+    ensure_available("models", "buffalo_l", root="/vol/models/insightface")
+    vol.commit()

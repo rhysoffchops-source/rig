@@ -86,3 +86,22 @@ class Engine:
         files = comfy.run(g, timeout=3000)
         stage(job_id, "video_segment", {"files": files, "length": length})
         return files
+
+    @modal.method()
+    def swap(self, job_id, face, img, weight=0.92):
+        from rig.face import swap
+        if not img:
+            raise ValueError("swap: empty image bytes")
+        with open("/tmp/sw_in.png", "wb") as f:
+            f.write(img)
+        swap.still512(face, "/tmp/sw_in.png", "/tmp/sw_out.png", weight=weight, boost=2.0, enhance=False)
+        stage(job_id, "swap", {"face": os.path.basename(face), "weight": weight})
+        return open("/tmp/sw_out.png", "rb").read()
+
+    @modal.method()
+    def swap_video(self, job_id, face, mp4, fps=16, weight=0.92):
+        from rig.face import swap
+        open("/tmp/swv_in.mp4", "wb").write(mp4)
+        swap.video(face, "/tmp/swv_in.mp4", "/tmp/swv_out.mp4", fps=fps, weight=weight)
+        stage(job_id, "swap_video", {"fps": fps})
+        return open("/tmp/swv_out.mp4", "rb").read()

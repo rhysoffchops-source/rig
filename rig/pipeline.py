@@ -15,12 +15,16 @@ def run_job(job_id, spec):
         os.makedirs(outdir, exist_ok=True)
         beats = scenemod.plan(c, n=spec.get("beats", 6), seed=spec.get("seed", 0))
         jobs[job_id] = {"state": "running", "stages": [], "kind": spec["kind"]}
+        face = spec.get("face") or c.get("face")
+        if face and not os.path.exists(face):
+            raise FileNotFoundError(face)
+        sw_w = spec.get("swap_weight", 0.92)
 
         stills = []
         for b in beats:
-            p = scenemod.prompt(c, b)[:1500]
+            p = (spec.get("prompt") or scenemod.prompt(c, b))[:1500]
             files = _retry(lambda: e.still.remote(
-                job_id, base, p, c["negative"],
+                job_id, base, p, (spec.get("negative") or c["negative"]),
                 spec["seed"] + b["i"], spec["w"], spec["h"]))
             if not files:
                 continue
@@ -32,6 +36,11 @@ def run_job(job_id, spec):
                 continue
             det = os.path.join(outdir, str(b["i"]).zfill(3) + ".png")
             _pull(d[0], det)
+            if face:
+                data = open(det, "rb").read()
+                res = _retry(lambda: e.swap.remote(job_id, face, data, sw_w))
+                with open(det, "wb") as f:
+                    f.write(res if res else data)
             stills.append((b, det))
 
         if spec["kind"] == "stills":
@@ -52,6 +61,9 @@ def run_job(job_id, spec):
                 continue
             mp4 = os.path.join(outdir, str(b["i"]).zfill(3) + "_seg.mp4")
             _pull(s[0], mp4)
+            if face:
+                open(mp4, "wb").write(_retry(lambda: e.swap_video.remote(
+                    job_id, face, open(mp4, "rb").read(), SEG_FPS, sw_w)))
             segs.append(mp4)
 
         for s in segs:
