@@ -538,7 +538,26 @@ def build():
             return JSONResponse({"error": "Maximum 12 reference images"}, status_code=400)
         if refs:
             import io
-            from PIL import Image, ImageOps
+            from PIL import Image, ImageOps, ImageDraw
+
+            role_names = {
+                "face": "FACE / IDENTITY",
+                "pose": "POSE / BODY POSITION",
+                "clothing": "CLOTHING / OUTFIT",
+                "scene": "SCENE / BACKGROUND",
+                "reference": "GENERAL VISUAL REFERENCE"
+            }
+            guidance_lines = []
+            for index, metadata in enumerate(reference_metadata):
+                role = str(metadata.get("role") or "reference").lower()
+                strength = max(0.0, min(1.0, float(metadata.get("strength", 0.7))))
+                role_label = role_names.get(role, role.upper())
+                guidance_lines.append(
+                    f"Reference image {index + 1} is specifically for {role_label}; "
+                    f"follow it at guidance strength {strength:.2f}. "
+                    "Do not confuse its role with the other reference images."
+                )
+            prompt += "\n\nREFERENCE IMAGE MAP:\n" + "\n".join(guidance_lines)
 
             images = []
             for encoded in refs:
@@ -552,11 +571,26 @@ def build():
             board = Image.new("RGB", (832, 1216), (24, 24, 24))
             tile_w, tile_h = 832 // columns, 1216 // rows
 
+            draw = ImageDraw.Draw(board)
             for index, source in enumerate(images):
-                fitted = ImageOps.contain(source, (tile_w - 20, tile_h - 20))
+                fitted = ImageOps.contain(source, (tile_w - 20, tile_h - 52))
                 x = (index % columns) * tile_w + (tile_w - fitted.width) // 2
-                y = (index // columns) * tile_h + (tile_h - fitted.height) // 2
+                y = (index // columns) * tile_h + 42 + (tile_h - 52 - fitted.height) // 2
                 board.paste(fitted, (x, y))
+                metadata = reference_metadata[index]
+                role = str(metadata.get("role") or "reference").lower()
+                strength = max(0.0, min(1.0, float(metadata.get("strength", 0.7))))
+                role_label = role_names.get(role, role.upper())
+                draw.rectangle(
+                    ((index % columns) * tile_w + 8, (index // columns) * tile_h + 7,
+                     (index % columns + 1) * tile_w - 8, (index // columns) * tile_h + 34),
+                    fill=(12, 12, 12)
+                )
+                draw.text(
+                    ((index % columns) * tile_w + 15, (index // columns) * tile_h + 14),
+                    f"{index + 1}. {role_label} · {strength:.2f}",
+                    fill=(245, 220, 160)
+                )
 
             board_path = "/tmp/reference-board.png"
             board.save(board_path, format="PNG")
