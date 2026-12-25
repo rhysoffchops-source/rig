@@ -69,7 +69,7 @@ button:disabled{opacity:.4;cursor:wait}
 .ref{background:var(--p);border:1px solid var(--ln);padding:11px}
 .ref .pick{border:1px dashed #51452c;padding:13px;text-align:center;color:var(--gl);font-size:11px;cursor:pointer}
 .ref input[type=file]{display:none}
-.ref img{width:100%;height:105px;object-fit:cover;margin-top:8px}
+.ref-previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:8px}.ref-previews img{width:100%;height:88px;object-fit:cover;border:1px solid var(--ln)}.ref-previews .file-count{grid-column:1/-1;color:var(--mu);font-size:10px}
 .ref input[type=range]{width:100%;accent-color:var(--g)}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}
 #st{font-size:11px;letter-spacing:.12em;color:var(--mu);min-height:20px;margin:12px 0}
@@ -91,6 +91,7 @@ a{color:var(--gl)}
 
 <div class="k">Playbun · private studio</div>
 <h1>Tell it<br><em>what you want</em></h1>
+<p class="small" style="margin:10px 0 0"><a href="/atelier">Open RIG ATELIER · Characters &amp; Albums ↗</a></p>
 <div class="rule"></div>
 
 <label>Prompt</label>
@@ -101,32 +102,32 @@ a{color:var(--gl)}
  <div class="ref">
   <label>Face / identity</label>
   <div class="pick" onclick="pick('face')">Choose face image</div>
-  <input id="face" type="file" accept="image/*">
-  <img id="preview-face" hidden>
+  <input id="face" type="file" accept="image/*" multiple>
+  <div id="preview-face" class="ref-previews"></div>
   <label>Strength <span id="v-face">0.95</span></label>
   <input id="strength-face" type="range" min="0" max="1" step=".05" value=".95">
  </div>
  <div class="ref">
   <label>Pose</label>
   <div class="pick" onclick="pick('pose')">Choose pose image</div>
-  <input id="pose" type="file" accept="image/*">
-  <img id="preview-pose" hidden>
+  <input id="pose" type="file" accept="image/*" multiple>
+  <div id="preview-pose" class="ref-previews"></div>
   <label>Strength <span id="v-pose">0.70</span></label>
   <input id="strength-pose" type="range" min="0" max="1" step=".05" value=".70">
  </div>
  <div class="ref">
   <label>Clothing</label>
   <div class="pick" onclick="pick('clothing')">Choose clothing image</div>
-  <input id="clothing" type="file" accept="image/*">
-  <img id="preview-clothing" hidden>
+  <input id="clothing" type="file" accept="image/*" multiple>
+  <div id="preview-clothing" class="ref-previews"></div>
   <label>Strength <span id="v-clothing">0.70</span></label>
   <input id="strength-clothing" type="range" min="0" max="1" step=".05" value=".70">
  </div>
  <div class="ref">
   <label>Scene / background</label>
   <div class="pick" onclick="pick('scene')">Choose scene image</div>
-  <input id="scene" type="file" accept="image/*">
-  <img id="preview-scene" hidden>
+  <input id="scene" type="file" accept="image/*" multiple>
+  <div id="preview-scene" class="ref-previews"></div>
   <label>Strength <span id="v-scene">0.70</span></label>
   <input id="strength-scene" type="range" min="0" max="1" step=".05" value=".70">
  </div>
@@ -158,7 +159,9 @@ a{color:var(--gl)}
  <div class="sectionhead"><h2>Image to video</h2></div>
  <div class="small">Wan 2.2 image-to-video. Upload a starting frame and describe the motion.</div>
  <label>Starting frame</label>
- <input id="video-frame" type="file" accept="image/*">
+ <input id="video-frame" type="file" accept="image/*" multiple>
+ <div class="small">Select several images. The first selected image is the starting frame; the remaining images are included as visual references.</div>
+ <div id="video-reference-preview" class="grid"></div>
  <label>Motion prompt</label>
  <textarea id="video-prompt" placeholder="Describe subject movement, camera movement, atmosphere and changes throughout the clip."></textarea>
  <div class="row"><button id="make-video">Generate video</button></div>
@@ -176,17 +179,16 @@ function pick(role){el(role).click()}
 function clearRefs(){
  roles.forEach(role=>{
   el(role).value="";
-  el("preview-"+role).hidden=true;
-  el("preview-"+role).removeAttribute("src");
+  el("preview-"+role).replaceChildren();
  });
 }
 roles.forEach(role=>{
  el(role).addEventListener("change",()=>{
-  const file=el(role).files[0];
-  const img=el("preview-"+role);
-  if(!file){img.hidden=true;return}
-  img.src=URL.createObjectURL(file);
-  img.hidden=false;
+  const files=Array.from(el(role).files);
+  const preview=el("preview-"+role);
+  preview.replaceChildren();
+  files.forEach(file=>{const img=document.createElement("img");img.src=URL.createObjectURL(file);img.alt=file.name;preview.append(img)});
+  if(files.length){const count=document.createElement("div");count.className="file-count";count.textContent=files.length+" reference file"+(files.length===1?"":"s")+" selected";preview.append(count)}
  });
  const slider=el("strength-"+role);
  slider.addEventListener("input",()=>el("v-"+role).textContent=slider.value);
@@ -204,10 +206,11 @@ async function referencesPayload(){
  const refs=[];
  const metadata=[];
  for(const role of roles){
-  const file=el(role).files[0];
-  if(!file)continue;
-  refs.push(await file64(file));
-  metadata.push({role,filename:file.name,strength:Number(el("strength-"+role).value)});
+  const files=Array.from(el(role).files);
+  for(const file of files){
+   refs.push(await file64(file));
+   metadata.push({role,filename:file.name,strength:Number(el("strength-"+role).value)});
+  }
  }
  return {refs,reference_metadata:metadata};
 }
@@ -226,6 +229,7 @@ async function generate(){
  el("result").innerHTML="";
  try{
   const refs=await referencesPayload();
+  if(refs.refs.length>12)throw new Error("Choose up to 12 reference images across all four categories.");
   const body={prompt,...refs};
   if(selectedParent)body.parent_id=selectedParent;
   const response=await fetch("/gen",{
@@ -311,11 +315,8 @@ async function loadHistory(id){
   const response=await fetch("/library/"+encodeURIComponent(id)+"/history");
   const rows=await response.json();
   el("history").textContent=rows.map((row,index)=>
-   (index+1)+". "+new Date(row.created_at).toLocaleString()+"
-"+row.prompt
-  ).join("
-
-")||"No version history.";
+   (index+1)+". "+new Date(row.created_at).toLocaleString()+"\n"+row.prompt
+  ).join("\n\n")||"No version history.";
  }catch(error){el("history").textContent="History unavailable: "+error.message}
 }
 async function removeGeneration(id){
@@ -333,21 +334,24 @@ loadLibrary();
 
 const videoEl=id=>document.getElementById(id);
 async function makeVideo(){
- const frame=videoEl("video-frame").files[0];
+ const frames=Array.from(videoEl("video-frame").files);
+ const frame=frames[0];
  const prompt=videoEl("video-prompt").value.trim();
  if(!frame){videoEl("video-status").textContent="Choose a starting image.";return}
+ if(frames.length>12){videoEl("video-status").textContent="Choose up to 12 images, including the starting frame.";return}
  if(!prompt){videoEl("video-status").textContent="Enter a motion prompt.";return}
  const button=videoEl("make-video");
  button.disabled=true;
  videoEl("video-status").textContent="Preparing Wan 2.2 generation...";
  videoEl("video-result").innerHTML="";
  try{
-  const start_image=typeof file64==="function"
-   ?await file64(frame):await b64(frame);
+  const start_images=[];
+  for(const file of frames)start_images.push(await file64(file));
+  const start_image=start_images[0];
   const response=await fetch("/video",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({prompt,start_image})
+   body:JSON.stringify({prompt,start_image,start_frame_name:frames[0].name,start_references:start_images.slice(1),start_reference_names:frames.slice(1).map(file=>file.name)})
   });
   const data=await response.json();
   if(!response.ok||data.error)throw new Error(data.error||"Video generation failed");
@@ -364,6 +368,27 @@ async function makeVideo(){
   videoEl("video-status").textContent="Video generation failed: "+error.message;
  }finally{button.disabled=false}
 }
+videoEl("video-frame").addEventListener("change",()=>{
+ const preview=videoEl("video-reference-preview");
+ preview.replaceChildren();
+ const files=Array.from(videoEl("video-frame").files);
+ files.forEach((file,index)=>{
+  const card=document.createElement("div");
+  card.className="ref";
+  const img=document.createElement("img");
+  img.src=URL.createObjectURL(file);
+  img.alt=file.name;
+  img.style.width="100%";
+  img.style.height="110px";
+  img.style.objectFit="cover";
+  const caption=document.createElement("div");
+  caption.className="small";
+  caption.textContent=(index===0?"START FRAME · ":"REFERENCE "+index+" · ")+file.name;
+  card.append(img,caption);
+  preview.append(card);
+ });
+ videoEl("video-status").textContent=files.length+" of 12 reference images selected";
+});
 videoEl("make-video").addEventListener("click",makeVideo);
 
 </script>
@@ -379,6 +404,14 @@ def build():
     @w.get("/", response_class=HTMLResponse)
     def index():
         return HTMLResponse(content=PAGE, status_code=200)
+
+    @w.get("/atelier", response_class=HTMLResponse)
+    def atelier():
+        from pathlib import Path
+        import json
+        dashboard = Path("/root/rig/character_dashboard.html").read_text(encoding="utf-8")
+        api_url = "https://duriimcocajj--rig-api.us-east.modal.run"
+        return HTMLResponse(content=dashboard.replace("__API_BASE__", json.dumps(api_url)), status_code=200)
 
     @w.get("/health")
     def health():
@@ -496,8 +529,8 @@ def build():
         reference_metadata = payload.get("reference_metadata") or []
         if len(reference_metadata) != len(refs):
             reference_metadata = [{"role": "reference", "strength": 0.7} for _ in refs]
-        if len(refs) > 4:
-            return JSONResponse({"error": "Maximum 4 reference images"}, status_code=400)
+        if len(refs) > 12:
+            return JSONResponse({"error": "Maximum 12 reference images"}, status_code=400)
         if refs:
             import io
             from PIL import Image, ImageOps
@@ -590,6 +623,9 @@ def build():
 
         prompt = (payload.get("prompt") or "").strip()
         encoded = payload.get("start_image") or ""
+        extra_references = payload.get("start_references") or []
+        if len(extra_references) > 11:
+            return JSONResponse({"error": "Maximum 12 video reference images including the starting frame"}, status_code=400)
         if not prompt:
             return JSONResponse({"error": "A motion prompt is required"}, status_code=400)
         if not encoded:
@@ -626,12 +662,31 @@ def build():
                     "error": "Required ComfyUI video nodes missing: " + ", ".join(absent)
                 }, status_code=503)
 
-            from PIL import Image, ImageOps
+            from PIL import Image, ImageOps, ImageDraw
             import io
-            raw = base64.b64decode(encoded.split(",")[-1], validate=True)
-            with Image.open(io.BytesIO(raw)) as source:
-                frame = ImageOps.exif_transpose(source).convert("RGB")
-                frame.save("/tmp/rig-video-start.png", format="PNG")
+            encoded_frames = [encoded, *extra_references]
+            frames = []
+            for item in encoded_frames:
+                raw = base64.b64decode(item.split(",")[-1], validate=True)
+                with Image.open(io.BytesIO(raw)) as source:
+                    frames.append(ImageOps.exif_transpose(source).convert("RGB"))
+            if len(frames) == 1:
+                frames[0].save("/tmp/rig-video-start.png", format="PNG")
+            else:
+                columns = min(3, len(frames))
+                rows = (len(frames) + columns - 1) // columns
+                board = Image.new("RGB", (1280, 720), (20, 20, 20))
+                draw = ImageDraw.Draw(board)
+                tile_w, tile_h = 1280 // columns, 720 // rows
+                for index, source in enumerate(frames):
+                    fitted = ImageOps.contain(source, (tile_w - 20, tile_h - 42))
+                    x = (index % columns) * tile_w + (tile_w - fitted.width) // 2
+                    y = (index // columns) * tile_h + 30 + (tile_h - 42 - fitted.height) // 2
+                    board.paste(fitted, (x, y))
+                    draw.text(((index % columns) * tile_w + 10, (index // columns) * tile_h + 8),
+                              "START FRAME" if index == 0 else "REFERENCE " + str(index),
+                              fill=(235, 205, 145))
+                board.save("/tmp/rig-video-start.png", format="PNG")
 
             uploaded = comfy.upload("/tmp/rig-video-start.png", "rig-video-start.png")
 
@@ -684,7 +739,10 @@ def build():
             record_id = save_generation(
                 prompt=prompt,
                 filename=safe_name,
-                refs=[{"role": "start_frame"}],
+                refs=[{"role": "start_frame", "filename": payload.get("start_frame_name", "")}] + [
+                    {"role": "video_reference", "filename": name}
+                    for name in (payload.get("start_reference_names") or [])
+                ],
                 settings={
                     "workflow": "wan2.2_ti2v_5B",
                     "width": 1920,

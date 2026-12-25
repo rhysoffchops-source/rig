@@ -50,6 +50,7 @@ image = (
         "git clone --depth 1 https://github.com/WASasquatch/was-node-suite-comfyui",
     )
     .add_local_dir("rig", "/root/rig")
+    .add_local_file("studio.py", "/root/studio.py")
 )
 
 def stage(job_id, name, data):

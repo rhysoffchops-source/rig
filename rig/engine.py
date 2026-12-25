@@ -85,7 +85,10 @@ class Engine:
         wf.sub(g, 5, text=prompt[:1500])
         wf.sub(g, 7, length=length, width=w, height=h)
         wf.sub(g, 8, seed=seed)
-        files = comfy.run(g, timeout=3000)
+        media = comfy.run_media(g, timeout=3000)
+        files = [item for item in media if item.get("media_type") == "video"]
+        if not files:
+            raise RuntimeError("Wan 2.2 workflow completed without a video output")
         stage(job_id, "video_segment", {"files": files, "length": length})
         return files
 

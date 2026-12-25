@@ -1,15 +1,27 @@
-import os, json, base64, uuid, time, queue, threading, modal, cv2, numpy as np
+import os, json, base64, uuid, time, queue, threading, modal
 from typing import List
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.responses import HTMLResponse, Response, StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from rig.app import app, jobs, image, vol, VOL, GPU
-from rig.pipeline import run_job
-from rig import agent
-from rig.face import swap
+import studio as studio_module
+
+with image.imports():
+    import cv2
+    import numpy as np
+    from rig.pipeline import run_job
+    from rig import agent
+    from rig.face import swap
+
 
 web = FastAPI()
+@web.get("/build")
+def build_info():
+    return {"service": "rig-api", "build": "character-generation-20261226-01"}
+
+from rig.character_api import router as character_router
+web.include_router(character_router)
 web.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 @web.middleware("http")

@@ -14,7 +14,12 @@ def run_job(job_id, spec):
         outdir = os.path.join(OUT, job_id)
         os.makedirs(outdir, exist_ok=True)
         beats = scenemod.plan(c, n=spec.get("beats", 6), seed=spec.get("seed", 0))
-        jobs[job_id] = {"state": "running", "stages": [], "kind": spec["kind"]}
+        jobs[job_id] = {
+            **(jobs.get(job_id) or {}),
+            "state": "running",
+            "stages": [],
+            "kind": spec["kind"]
+        }
         face = spec.get("face") or c.get("face")
         if face and not os.path.exists(face):
             raise FileNotFoundError(face)
@@ -30,12 +35,16 @@ def run_job(job_id, spec):
                 continue
             local = os.path.join(outdir, str(b["i"]).zfill(3) + "_raw.png")
             raw = _fetch(files[0])
-            d = _retry(lambda: e.detail.remote(
-                job_id, base, raw, spec["seed"] + b["i"]))
-            if not d:
-                continue
             det = os.path.join(outdir, str(b["i"]).zfill(3) + ".png")
-            _pull(d[0], det)
+            if spec.get("detail", True):
+                d = _retry(lambda: e.detail.remote(
+                    job_id, base, raw, spec["seed"] + b["i"]))
+                if not d:
+                    continue
+                _pull(d[0], det)
+            else:
+                with open(det, "wb") as handle:
+                    handle.write(raw)
             if face:
                 data = open(det, "rb").read()
                 res = _retry(lambda: e.swap.remote(job_id, face, data, sw_w))
