@@ -158,9 +158,13 @@ a{color:var(--gl)}
 <div class="section" id="video-generator">
  <div class="sectionhead"><h2>Image to video</h2></div>
  <div class="small">Wan 2.2 image-to-video. Upload a starting frame and describe the motion.</div>
- <label>Starting frame</label>
- <input id="video-frame" type="file" accept="image/*" multiple>
- <div class="small">Select several images. The first selected image is the starting frame; the remaining images are included as visual references.</div>
+ <label>Source video (optional)</label>
+ <div class="ref"><label class="pick" for="source-video">Choose source video</label><input id="source-video" type="file" accept="video/*"><div id="source-video-preview" class="small">No source video selected. Wan 2.2 uses extracted frames as visual guidance, not true video-to-video editing.</div></div>
+ <label>Starting frame image</label>
+ <div class="ref"><label class="pick" for="video-frame">Choose starting frame</label><input id="video-frame" type="file" accept="image/*"></div>
+ <label>Additional image references</label>
+ <div class="ref"><label class="pick" for="video-references">Choose reference images</label><input id="video-references" type="file" accept="image/*" multiple></div>
+ <div class="small">The selected starting frame takes priority. Otherwise, the first extracted video frame is used. Additional images and extracted frames guide the generated clip.</div>
  <div id="video-reference-preview" class="grid"></div>
  <label>Motion prompt</label>
  <textarea id="video-prompt" placeholder="Describe subject movement, camera movement, atmosphere and changes throughout the clip."></textarea>
@@ -334,24 +338,26 @@ loadLibrary();
 
 const videoEl=id=>document.getElementById(id);
 async function makeVideo(){
- const frames=Array.from(videoEl("video-frame").files);
- const frame=frames[0];
+ const startFrame=videoEl("video-frame").files[0]||null;
+ const imageRefs=Array.from(videoEl("video-references").files);
+ const sourceVideo=videoEl("source-video").files[0]||null;
  const prompt=videoEl("video-prompt").value.trim();
- if(!frame){videoEl("video-status").textContent="Choose a starting image.";return}
- if(frames.length>12){videoEl("video-status").textContent="Choose up to 12 images, including the starting frame.";return}
+ if(!startFrame&&!sourceVideo){videoEl("video-status").textContent="Choose a starting frame image or source video.";return}
+ if(imageRefs.length+(startFrame?1:0)>12){videoEl("video-status").textContent="Choose up to 12 image inputs including the starting frame.";return}
  if(!prompt){videoEl("video-status").textContent="Enter a motion prompt.";return}
  const button=videoEl("make-video");
  button.disabled=true;
- videoEl("video-status").textContent="Preparing Wan 2.2 generation...";
+ videoEl("video-status").textContent="Uploading inputs and preparing Wan 2.2...";
  videoEl("video-result").innerHTML="";
  try{
-  const start_images=[];
-  for(const file of frames)start_images.push(await file64(file));
-  const start_image=start_images[0];
+  const start_image=startFrame?await file64(startFrame):"";
+  const start_references=[];
+  for(const file of imageRefs)start_references.push(await file64(file));
+  const source_video=sourceVideo?await file64(sourceVideo):"";
   const response=await fetch("/video",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({prompt,start_image,start_frame_name:frames[0].name,start_references:start_images.slice(1),start_reference_names:frames.slice(1).map(file=>file.name)})
+   body:JSON.stringify({prompt,start_image,start_frame_name:startFrame?startFrame.name:"",start_references,start_reference_names:imageRefs.map(file=>file.name),source_video,source_video_name:sourceVideo?sourceVideo.name:""})
   });
   const data=await response.json();
   if(!response.ok||data.error)throw new Error(data.error||"Video generation failed");
@@ -368,26 +374,25 @@ async function makeVideo(){
   videoEl("video-status").textContent="Video generation failed: "+error.message;
  }finally{button.disabled=false}
 }
-videoEl("video-frame").addEventListener("change",()=>{
+function renderVideoInputs(){
  const preview=videoEl("video-reference-preview");
  preview.replaceChildren();
- const files=Array.from(videoEl("video-frame").files);
- files.forEach((file,index)=>{
-  const card=document.createElement("div");
-  card.className="ref";
-  const img=document.createElement("img");
-  img.src=URL.createObjectURL(file);
-  img.alt=file.name;
-  img.style.width="100%";
-  img.style.height="110px";
-  img.style.objectFit="cover";
-  const caption=document.createElement("div");
-  caption.className="small";
-  caption.textContent=(index===0?"START FRAME · ":"REFERENCE "+index+" · ")+file.name;
-  card.append(img,caption);
-  preview.append(card);
+ const start=videoEl("video-frame").files[0];
+ const refs=Array.from(videoEl("video-references").files);
+ [...(start?[{file:start,label:"START FRAME"}]:[]),...refs.map((file,index)=>({file,label:"IMAGE REFERENCE "+(index+1)}))].forEach(item=>{
+  const card=document.createElement("div");card.className="ref";
+  const img=document.createElement("img");img.src=URL.createObjectURL(item.file);img.alt=item.file.name;
+  img.style.width="100%";img.style.height="110px";img.style.objectFit="cover";
+  const caption=document.createElement("div");caption.className="small";caption.textContent=item.label+" · "+item.file.name;
+  card.append(img,caption);preview.append(card);
  });
- videoEl("video-status").textContent=files.length+" of 12 reference images selected";
+ videoEl("video-status").textContent=(start?1:0)+refs.length+" image input(s) selected";
+}
+videoEl("video-frame").addEventListener("change",renderVideoInputs);
+videoEl("video-references").addEventListener("change",renderVideoInputs);
+videoEl("source-video").addEventListener("change",()=>{
+ const file=videoEl("source-video").files[0];
+ videoEl("source-video-preview").textContent=file?"SOURCE VIDEO · "+file.name+" · "+(file.size/1048576).toFixed(1)+" MB":"No source video selected.";
 });
 videoEl("make-video").addEventListener("click",makeVideo);
 
@@ -624,12 +629,51 @@ def build():
         prompt = (payload.get("prompt") or "").strip()
         encoded = payload.get("start_image") or ""
         extra_references = payload.get("start_references") or []
-        if len(extra_references) > 11:
-            return JSONResponse({"error": "Maximum 12 video reference images including the starting frame"}, status_code=400)
+        source_video = payload.get("source_video") or ""
+        if len(extra_references) + (1 if encoded else 0) > 12:
+            return JSONResponse({"error": "Maximum 12 image inputs including the starting frame"}, status_code=400)
         if not prompt:
             return JSONResponse({"error": "A motion prompt is required"}, status_code=400)
-        if not encoded:
-            return JSONResponse({"error": "A starting image is required"}, status_code=400)
+        if not encoded and not source_video:
+            return JSONResponse({"error": "Choose a starting image or source video"}, status_code=400)
+        if source_video:
+            import subprocess
+            video_bytes = base64.b64decode(source_video.split(",")[-1], validate=True)
+            if len(video_bytes) > 100 * 1024 * 1024:
+                return JSONResponse({"error": "Source video exceeds the 100 MB upload limit"}, status_code=413)
+            source_path = "/tmp/rig-source-video"
+            with open(source_path, "wb") as source_handle:
+                source_handle.write(video_bytes)
+            extracted_dir = "/tmp/rig-source-frames"
+            os.makedirs(extracted_dir, exist_ok=True)
+            for stale in os.listdir(extracted_dir):
+                os.remove(os.path.join(extracted_dir, stale))
+            extraction = subprocess.run(
+                ["ffmpeg", "-y", "-i", source_path, "-vf", "fps=1/2,scale=1280:-2",
+                 "-frames:v", "8", os.path.join(extracted_dir, "frame-%02d.png")],
+                capture_output=True, text=True, timeout=120
+            )
+            if extraction.returncode != 0:
+                return JSONResponse({"error": "Could not extract frames from source video: " + extraction.stderr[-500:]}, status_code=400)
+            extracted = sorted(
+                os.path.join(extracted_dir, name) for name in os.listdir(extracted_dir)
+                if name.lower().endswith(".png")
+            )
+            if not extracted:
+                return JSONResponse({"error": "No usable frames found in source video"}, status_code=400)
+            if not encoded:
+                with open(extracted[0], "rb") as first_frame:
+                    encoded = base64.b64encode(first_frame.read()).decode("ascii")
+                extra_references = [
+                    base64.b64encode(Path(path).read_bytes()).decode("ascii")
+                    for path in extracted[1:]
+                ] + extra_references
+            else:
+                extra_references = [
+                    base64.b64encode(Path(path).read_bytes()).decode("ascii")
+                    for path in extracted
+                ] + extra_references
+            extra_references = extra_references[:11]
 
         required_models = {
             "wan2.2_ti2v_5B_fp16.safetensors",
@@ -664,7 +708,7 @@ def build():
 
             from PIL import Image, ImageOps, ImageDraw
             import io
-            encoded_frames = [encoded, *extra_references]
+            encoded_frames = [encoded, *extra_references[:11]]
             frames = []
             for item in encoded_frames:
                 raw = base64.b64decode(item.split(",")[-1], validate=True)
@@ -739,10 +783,10 @@ def build():
             record_id = save_generation(
                 prompt=prompt,
                 filename=safe_name,
-                refs=[{"role": "start_frame", "filename": payload.get("start_frame_name", "")}] + [
+                refs=([{"role": "start_frame", "filename": payload.get("start_frame_name", "")}] if payload.get("start_frame_name") else []) + [
                     {"role": "video_reference", "filename": name}
                     for name in (payload.get("start_reference_names") or [])
-                ],
+                ] + ([{"role": "source_video", "filename": payload.get("source_video_name", "")}] if source_video else []),
                 settings={
                     "workflow": "wan2.2_ti2v_5B",
                     "width": 1920,
