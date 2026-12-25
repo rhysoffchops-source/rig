@@ -46,3 +46,27 @@ def upload(local, name):
         headers={"Content-Type": "multipart/form-data; boundary=x"})
     with urllib.request.urlopen(req, timeout=120) as r:
         return json.load(r)["name"]
+
+
+def run_media(wf, timeout=2400):
+    """Run a ComfyUI workflow and return image/video output descriptors."""
+    pid = _post("/prompt", {"prompt": wf})["prompt_id"]
+    end = time.time() + timeout
+    while time.time() < end:
+        history = _get("/history/" + pid)
+        if pid in history:
+            entry = history[pid]
+            if entry.get("status", {}).get("status_str") == "error":
+                raise RuntimeError(json.dumps(entry.get("status"))[:1200])
+            media = []
+            for node_output in entry.get("outputs", {}).values():
+                for key in ("images", "gifs", "videos"):
+                    for item in node_output.get(key, []):
+                        descriptor = dict(item)
+                        descriptor["media_type"] = (
+                            "video" if key in ("gifs", "videos") else "image"
+                        )
+                        media.append(descriptor)
+            return media
+        time.sleep(2)
+    raise TimeoutError("ComfyUI video workflow timed out")
