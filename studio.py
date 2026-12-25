@@ -2,7 +2,7 @@ import os, random, shutil, subprocess, modal
 from rig.app import app, vol, image, VOL, MOD
 
 OUTDIR = "/tmp/out"
-NEG = "cartoon, 3d, plastic skin, extra limbs, warped hands, text, watermark, blurry"
+NEG = "anime, manga, illustration, cartoon, cel shading, comic art, stylized art, 3d render, CGI, game graphics, doll-like face, plastic skin, artificial skin, exaggerated features, extra limbs, warped hands, text, watermark, blurry, low resolution, oversmoothed skin, painterly texture"
 
 PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Playbun Studio</title>
@@ -86,6 +86,14 @@ def build():
     async def gen(payload: dict):
         from rig import comfy
         prompt = (payload.get("prompt") or "").strip()
+        prompt = (
+            "Photorealistic real-world photography, lifelike photographic image, "
+            "natural human proportions and anatomy, realistic skin texture and pores, "
+            "authentic lighting, physically accurate shadows, natural colours, "
+            "real camera optics, fine photographic detail. "
+            "The result must look like an actual photograph, not artwork or animation. "
+            + prompt
+        )
         if not prompt:
             return JSONResponse({"error": "no instruction"}, status_code=400)
         comfy.ready()
@@ -110,7 +118,7 @@ def build():
             g["10"] = {"class_type": "LoadImage", "inputs": {"image": n}}
             g["12"] = {"class_type": "ImageScale", "inputs": {"image": ["10", 0], "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "center"}}
             g["11"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["12", 0], "vae": ["9", 0]}}
-            lat, dn = ["11", 0], 0.62
+            lat, dn = ["11", 0], 0.28
         else:
             g["4"] = {"class_type": "EmptySD3LatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 1}}
             lat, dn = ["4", 0], 1.0
