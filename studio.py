@@ -65,13 +65,18 @@ g('go').disabled=false};
 
 def build():
     import base64
+    import urllib.request
     from fastapi import FastAPI
     from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
     w = FastAPI()
 
     @w.get("/", response_class=HTMLResponse)
     def index():
-        return PAGE
+        return HTMLResponse(content=PAGE, status_code=200)
+
+    @w.get("/health")
+    def health():
+        return JSONResponse({"status": "ok"})
 
     @w.get("/img/{name}")
     def img(name: str):
@@ -94,8 +99,14 @@ def build():
         }
         refs = payload.get("refs") or []
         if refs:
-            open("/tmp/ref0.png", "wb").write(base64.b64decode(refs[0].split(",")[-1]))
-            n = comfy.upload("/tmp/ref0.png", "ref0.png")
+            ref_paths = []
+            for i, encoded in enumerate(refs):
+                path = f"/tmp/ref{i}.png"
+                with open(path, "wb") as f:
+                    f.write(base64.b64decode(encoded.split(",")[-1]))
+                ref_paths.append(comfy.upload(path, f"ref{i}.png"))
+
+            n = ref_paths[0]
             g["10"] = {"class_type": "LoadImage", "inputs": {"image": n}}
             g["12"] = {"class_type": "ImageScale", "inputs": {"image": ["10", 0], "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "center"}}
             g["11"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["12", 0], "vae": ["9", 0]}}
@@ -112,7 +123,24 @@ def build():
             return JSONResponse({"error": str(e)[:220]}, status_code=500)
         if not files:
             return JSONResponse({"error": "no output"}, status_code=500)
-        out = os.path.join(OUTDIR, files[0]["filename"])
+        import urllib.parse
+        image = files[0]
+        query = urllib.parse.urlencode({
+            "filename": image["filename"],
+            "subfolder": image.get("subfolder", ""),
+            "type": image.get("type", "output")
+        })
+        request = urllib.request.Request("http://127.0.0.1:8188/view?" + query)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                image_data = response.read()
+        except Exception as e:
+            return JSONResponse({"error": "Image retrieval failed: " + str(e)[:160]}, status_code=500)
+
+        out = os.path.join(OUTDIR, os.path.basename(image["filename"]))
+        with open(out, "wb") as f:
+            f.write(image_data)
+
         if payload.get("face"):
             try:
                 from rig.face import swap
@@ -127,7 +155,7 @@ def build():
     return w
 
 @app.function(image=image, volumes={VOL: vol}, gpu="A10G", timeout=7200,
-              scaledown_window=600, min_containers=0)
+              scaledown_window=600, min_containers=0, max_containers=1)
 @modal.web_server(8000, startup_timeout=900)
 def studio():
     import uvicorn
@@ -141,4 +169,8 @@ def studio():
         os.symlink(MOD, d)
     subprocess.Popen(["python", "main.py", "--listen", "127.0.0.1", "--port", "8188",
                       "--disable-auto-launch", "--output-directory", OUTDIR], cwd="/opt/comfy")
-    uvicorn.run(build(), host="0.0.0.0", port=8000)
+    print("UVICORN STARTING", flush=True)
+    subprocess.Popen(
+        ["python", "-c", "import uvicorn, studio; uvicorn.run(studio.build(), host='0.0.0.0', port=8000)"],
+        cwd=os.path.dirname(os.path.abspath(__file__)))
+
