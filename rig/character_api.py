@@ -75,18 +75,36 @@ def character_dir(character_id):
     return ROOT / cid
 
 def read_character(character_id):
+    reload_character_storage()
     folder = character_dir(character_id)
     file = folder / "character.json"
     if not file.exists():
         raise HTTPException(404, "Character not found")
     return json.loads(file.read_text())
 
+def reload_character_storage():
+    if Path("/vol").is_dir():
+        from rig.app import vol
+        vol.reload()
+
+
+def commit_character_storage():
+    if Path("/vol").is_dir():
+        from rig.app import vol
+        vol.commit()
+
+
 def write_character(data):
     folder = character_dir(data["id"])
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "character.json").write_text(
-        json.dumps(data, indent=2, ensure_ascii=False)
+    target = folder / "character.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False),
+        encoding="utf-8"
     )
+    temporary.replace(target)
+    commit_character_storage()
     return data
 
 def prompt_for(data, scenario=None):
@@ -110,6 +128,7 @@ def prompt_for(data, scenario=None):
 
 @router.get("/")
 def list_characters():
+    reload_character_storage()
     results = []
     for file in ROOT.glob("*/character.json"):
         try:
@@ -149,8 +168,7 @@ def create_character(payload: CharacterCreate):
     folder = character_dir(cid)
     (folder / "dataset").mkdir(parents=True)
     (folder / "exports").mkdir()
-    (folder / "character.json").write_text(json.dumps(data, indent=2))
-    return data
+    return write_character(data)
 
 @router.get("/health")
 def character_health():
@@ -168,6 +186,7 @@ def library_root():
 
 
 def read_album(album_id):
+    reload_character_storage()
     album_id = safe_id(album_id)
     if not album_id:
         raise HTTPException(400, "Invalid album ID")
@@ -187,6 +206,7 @@ def write_album(folder, album):
 
 @router.get("/library/albums")
 def list_library_albums():
+    reload_character_storage()
     root = library_root()
     albums = []
     for metadata in root.glob("*/album.json"):
@@ -341,6 +361,7 @@ def delete_character(character_id: str):
     if not folder.exists():
         raise HTTPException(404, "Character not found")
     shutil.rmtree(folder)
+    commit_character_storage()
     return {"deleted": character_id}
 
 @router.post("/{character_id}/scenarios")
@@ -411,8 +432,11 @@ async def upload_dataset(
             continue
         destination.write_bytes(content)
         caption = destination.with_suffix(".txt")
-        caption.write_text(token)
+        caption.write_text(token, encoding="utf-8")
         accepted.append(destination.name)
+
+    if accepted:
+        commit_character_storage()
 
     return {
         "character_id": character_id,
@@ -470,7 +494,11 @@ def update_lora_config(character_id: str, payload: LoraConfig):
         raise HTTPException(400, "epochs must be between 1 and 500")
     folder = character_dir(character_id)
     config = payload.model_dump()
-    (folder / "lora_config.json").write_text(json.dumps(config, indent=2))
+    target = folder / "lora_config.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    temporary.replace(target)
+    commit_character_storage()
     return config
 
 @router.get("/{character_id}/prompt")
@@ -544,8 +572,6 @@ async def upload_identity(character_id: str, file: UploadFile = File(...)):
     data["identity_image"] = str(target)
     data["updated_at"] = datetime.now(timezone.utc).isoformat()
     write_character(data)
-    from rig.app import vol
-    vol.commit()
     return {"character_id": character_id, "identity_image": str(target),
             "bytes": len(content)}
 
