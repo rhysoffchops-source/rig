@@ -648,7 +648,7 @@ def build():
             )
             workflow["8"]["inputs"]["seed"] = random.randint(1, 2**31 - 1)
 
-            media = comfy.run_media(workflow, timeout=2400)
+            media = comfy.run_media(workflow, timeout=300)
             videos = [item for item in media if item.get("media_type") == "video"]
             if not videos:
                 return JSONResponse({
