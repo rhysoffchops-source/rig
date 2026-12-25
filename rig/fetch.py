@@ -25,8 +25,7 @@ FILES = [
 ]
 
 
-@app.function(image=IMG, volumes={"/vol": vol},
-              secrets=[modal.Secret.from_name("hf")], timeout=7200)
+@app.function(image=IMG, volumes={"/vol": vol}, timeout=7200)
 def fetch():
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
     from huggingface_hub import hf_hub_download
@@ -36,7 +35,7 @@ def fetch():
         if os.path.exists(out):
             print("skip", dst)
             continue
-        p = hf_hub_download(repo, src, token=os.environ["HF_TOKEN"],
+        p = hf_hub_download(repo, src, token=os.environ.get("HF_TOKEN"),
                             local_dir="/tmp/dl")
         shutil.move(p, out)
         print("got", dst, os.path.getsize(out))
@@ -56,4 +55,58 @@ def fetch_insight():
     except ImportError:
         from insightface.utils.storage import ensure_available
     ensure_available("models", "buffalo_l", root="/vol/models/insightface")
+    vol.commit()
+
+
+@app.function(image=IMG, volumes={"/vol": vol}, timeout=7200)
+def fetch_chroma():
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    from huggingface_hub import hf_hub_download
+    jobs = [
+        ("Comfy-Org/Chroma1-HD",
+         "split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors",
+         "Chroma1-HD-fp8mixed.safetensors"),
+        ("ffxvs/vae-flux", "ae.safetensors", "vae/ae.safetensors"),
+    ]
+    for repo, src, dst in jobs:
+        out = os.path.join(MOD, dst)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if os.path.exists(out):
+            print("skip", dst)
+            continue
+        p = hf_hub_download(repo, src, token=os.environ.get("HF_TOKEN"), local_dir="/tmp/dl")
+        shutil.move(p, out)
+        print("got", dst, os.path.getsize(out))
+    vol.commit()
+
+
+@app.function(image=IMG, volumes={"/vol": vol}, timeout=3600)
+def fetch_t5():
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    from huggingface_hub import hf_hub_download
+    out = os.path.join(MOD, "t5xxl_fp8_e4m3fn.safetensors")
+    if os.path.exists(out):
+        print("skip")
+        return
+    p = hf_hub_download("comfyanonymous/flux_text_encoders",
+                        "t5xxl_fp8_e4m3fn.safetensors",
+                        token=os.environ.get("HF_TOKEN"), local_dir="/tmp/dl")
+    shutil.move(p, out)
+    print("got", os.path.getsize(out))
+    vol.commit()
+
+
+@app.function(image=IMG, volumes={"/vol": vol}, timeout=3600)
+def fetch_t5fp16():
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    from huggingface_hub import hf_hub_download
+    out = os.path.join(MOD, "t5xxl_fp16.safetensors")
+    if os.path.exists(out):
+        print("skip")
+        return
+    p = hf_hub_download("comfyanonymous/flux_text_encoders",
+                        "t5xxl_fp16.safetensors",
+                        token=os.environ.get("HF_TOKEN"), local_dir="/tmp/dl")
+    shutil.move(p, out)
+    print("got", os.path.getsize(out))
     vol.commit()

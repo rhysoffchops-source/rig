@@ -37,8 +37,9 @@ class Engine:
     @modal.method()
     def still(self, job_id, base, prompt, neg, seed, w, h):
         b = self._ckpt(base)
-        g = wf.load("sdxl_txt2img")
-        wf.sub(g, 1, ckpt_name=b["ckpt"])
+        g = wf.load("chroma" if base == "chroma" else "sdxl_txt2img")
+        if base != "chroma":
+            wf.sub(g, 1, ckpt_name=b["ckpt"])
         wf.sub(g, 2, text=b["prefix"] + prompt)
         wf.sub(g, 3, text=neg)
         wf.sub(g, 4, width=w, height=h)
@@ -49,6 +50,7 @@ class Engine:
 
     @modal.method()
     def detail(self, job_id, base, img, seed):
+        base = "lustify"
         b = self._ckpt(base)
         open("/tmp/in.png", "wb").write(img)
         name = comfy.upload("/tmp/in.png", "in.png")
