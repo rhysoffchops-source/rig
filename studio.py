@@ -678,16 +678,25 @@ def build():
                 handle.write(video_data)
             vol.commit()
 
+            video_node = workflow["7"]["inputs"]
+            sampler_node = workflow["8"]["inputs"]
+            combine_node = workflow["10"]["inputs"]
             record_id = save_generation(
                 prompt=prompt,
                 filename=safe_name,
                 refs=[{"role": "start_frame"}],
                 settings={
                     "workflow": "wan2.2_ti2v_5B",
-                    "width": 1280,
-                    "height": 704,
-                    "frames": 121,
-                    "fps": 24
+                    "width": 1920,
+                    "height": 1080,
+                    "latent_width": video_node["width"],
+                    "latent_height": video_node["height"],
+                    "frames": video_node["length"],
+                    "fps": combine_node["frame_rate"],
+                    "steps": sampler_node["steps"],
+                    "cfg": sampler_node["cfg"],
+                    "sampler": sampler_node["sampler_name"],
+                    "decode": "tiled"
                 },
                 kind="video"
             )

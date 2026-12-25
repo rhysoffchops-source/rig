@@ -66,7 +66,7 @@
         0
       ],
       "width": 1920,
-      "height": 1080,
+      "height": 1088,
       "length": 49,
       "batch_size": 1
     }
@@ -99,7 +99,7 @@
     }
   },
   "9": {
-    "class_type": "VAEDecode",
+    "class_type": "VAEDecodeTiled",
     "inputs": {
       "samples": [
         "8",
@@ -108,14 +108,18 @@
       "vae": [
         "4",
         0
-      ]
+      ],
+      "tile_size": 512,
+      "overlap": 64,
+      "temporal_size": 64,
+      "temporal_overlap": 8
     }
   },
   "10": {
     "class_type": "VHS_VideoCombine",
     "inputs": {
       "images": [
-        "9",
+        "11",
         0
       ],
       "frame_rate": 16,
@@ -124,6 +128,19 @@
       "format": "video/h264-mp4",
       "pingpong": false,
       "save_output": true
+    }
+  },
+  "11": {
+    "class_type": "ImageCrop",
+    "inputs": {
+      "image": [
+        "9",
+        0
+      ],
+      "width": 1920,
+      "height": 1080,
+      "x": 0,
+      "y": 0
     }
   }
 }
