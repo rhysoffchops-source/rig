@@ -47,7 +47,7 @@ let face=null,refs=[];
 g('fs').onclick=()=>g('fi').click();
 g('rs').onclick=()=>g('ri').click();
 g('fi').onchange=()=>{face=g('fi').files[0]||null;g('fs').textContent=face?face.name:'tap to add face'};
-g('ri').onchange=()=>{for(const f of g('ri').files)refs.push(f);g('ri').value='';draw()};
+g('ri').onchange=()=>{const incoming=Array.from(g('ri').files);const room=4-refs.length;if(incoming.length>room)g('st').textContent='Maximum 4 references';refs.push(...incoming.slice(0,room));g('ri').value='';draw()};
 function draw(){g('th').innerHTML='';refs.forEach((f,i)=>{const m=document.createElement('img');m.src=URL.createObjectURL(f);m.onclick=()=>{refs.splice(i,1);draw()};g('th').append(m)})}
 const b64=f=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(f)});
 g('go').onclick=async()=>{const t=g('p').value.trim();if(!t)return;
@@ -106,17 +106,35 @@ def build():
             "9": {"class_type": "VAELoader", "inputs": {"vae_name": "vae/ae.safetensors"}},
         }
         refs = payload.get("refs") or []
+        if len(refs) > 4:
+            return JSONResponse({"error": "Maximum 4 reference images"}, status_code=400)
         if refs:
-            ref_paths = []
-            for i, encoded in enumerate(refs):
-                path = f"/tmp/ref{i}.png"
-                with open(path, "wb") as f:
-                    f.write(base64.b64decode(encoded.split(",")[-1]))
-                ref_paths.append(comfy.upload(path, f"ref{i}.png"))
+            import io
+            from PIL import Image, ImageOps
 
-            n = ref_paths[0]
-            g["10"] = {"class_type": "LoadImage", "inputs": {"image": n}}
-            g["12"] = {"class_type": "ImageScale", "inputs": {"image": ["10", 0], "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "center"}}
+            images = []
+            for encoded in refs:
+                raw = base64.b64decode(encoded.split(",")[-1], validate=True)
+                with Image.open(io.BytesIO(raw)) as source:
+                    images.append(ImageOps.exif_transpose(source).convert("RGB"))
+
+            count = len(images)
+            columns = 1 if count <= 2 else 2
+            rows = (count + columns - 1) // columns
+            board = Image.new("RGB", (832, 1216), (24, 24, 24))
+            tile_w, tile_h = 832 // columns, 1216 // rows
+
+            for index, source in enumerate(images):
+                fitted = ImageOps.contain(source, (tile_w - 20, tile_h - 20))
+                x = (index % columns) * tile_w + (tile_w - fitted.width) // 2
+                y = (index // columns) * tile_h + (tile_h - fitted.height) // 2
+                board.paste(fitted, (x, y))
+
+            board_path = "/tmp/reference-board.png"
+            board.save(board_path, format="PNG")
+            uploaded = comfy.upload(board_path, "reference-board.png")
+            g["10"] = {"class_type": "LoadImage", "inputs": {"image": uploaded}}
+            g["12"] = {"class_type": "ImageScale", "inputs": {"image": ["10", 0], "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "disabled"}}
             g["11"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["12", 0], "vae": ["9", 0]}}
             lat, dn = ["11", 0], 0.28
         else:
@@ -163,7 +181,7 @@ def build():
     return w
 
 @app.function(image=image, volumes={VOL: vol}, gpu="A10G", timeout=7200,
-              scaledown_window=600, min_containers=0, max_containers=1)
+              scaledown_window=60, min_containers=0, max_containers=1)
 @modal.web_server(8000, startup_timeout=900)
 def studio():
     import uvicorn
