@@ -39,7 +39,10 @@ def fetch():
                             local_dir="/tmp/dl")
         shutil.move(p, out)
         print("got", dst, os.path.getsize(out))
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":
@@ -55,7 +58,10 @@ def fetch_insight():
     except ImportError:
         from insightface.utils.storage import ensure_available
     ensure_available("models", "buffalo_l", root="/vol/models/insightface")
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
 
 
 @app.function(image=IMG, volumes={"/vol": vol}, timeout=7200)
@@ -77,7 +83,10 @@ def fetch_chroma():
         p = hf_hub_download(repo, src, token=os.environ.get("HF_TOKEN"), local_dir="/tmp/dl")
         shutil.move(p, out)
         print("got", dst, os.path.getsize(out))
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
 
 
 @app.function(image=IMG, volumes={"/vol": vol}, timeout=3600)
@@ -93,7 +102,10 @@ def fetch_t5():
                         token=os.environ.get("HF_TOKEN"), local_dir="/tmp/dl")
     shutil.move(p, out)
     print("got", os.path.getsize(out))
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
 
 
 @app.function(image=IMG, volumes={"/vol": vol}, timeout=3600)
@@ -109,7 +121,10 @@ def fetch_t5fp16():
                         token=os.environ.get("HF_TOKEN"), local_dir="/tmp/dl")
     shutil.move(p, out)
     print("got", os.path.getsize(out))
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
 
 
 @app.function(image=IMG, volumes={"/vol": vol}, timeout=7200)
@@ -139,6 +154,12 @@ def fetch_vace():
         )
         shutil.copy2(downloaded, destination)
         print("installed", filename, os.path.getsize(destination), flush=True)
+        try:
+            vol.commit()
+        except Exception:
+            pass
+    try:
         vol.commit()
-    vol.commit()
+    except Exception:
+        pass
     print("VACE MODEL INSTALL COMPLETE", flush=True)

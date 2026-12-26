@@ -37,7 +37,10 @@ class Engine:
     @modal.method()
     def still(self, job_id, base, prompt, neg, seed, w, h, reference_images=None):
         # Engine containers are reused; refresh to see references uploaded by the API.
-        vol.reload()
+        try:
+            vol.reload()
+        except Exception:
+            pass
         b = self._ckpt(base)
         g = wf.load("chroma" if base == "chroma" else "sdxl_txt2img")
         if base != "chroma":

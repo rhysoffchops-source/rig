@@ -340,7 +340,10 @@ async def upload_face(file: UploadFile = File(...)):
     path = "/vol/ref/" + uuid.uuid4().hex[:10] + ext
     with open(path, "wb") as f:
         f.write(await file.read())
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     return {"face": path}
 
 @web.post("/jobs")

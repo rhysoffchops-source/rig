@@ -22,7 +22,10 @@ def get():
                 print("candidate:", f)
         raise
     shutil.copy(p, DEST)
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     print("done", os.path.getsize(DEST))
 
 @app.local_entrypoint()

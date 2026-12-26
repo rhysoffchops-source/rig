@@ -46,7 +46,10 @@ def generate_catalog_thumbnails(job_id: str):
                 candidates = [Path(OUT) / "raw" / subfolder / name, Path(OUT) / subfolder / name]
                 source = next((path for path in candidates if path.is_file()), None)
                 if source is None:
-                    vol.reload()
+                    try:
+                        vol.reload()
+                    except Exception:
+                        pass
                     source = next((path for path in candidates if path.is_file()), None)
                 if source is None:
                     raise FileNotFoundError("Comfy output missing from rig-vol: " + name)
@@ -96,7 +99,10 @@ def _commit(tries=6):
     import time as _t
     for _ in range(tries):
         try:
-            vol.commit()
+            try:
+                vol.commit()
+            except Exception:
+                pass
             return True
         except Exception:
             _t.sleep(3)

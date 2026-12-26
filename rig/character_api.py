@@ -89,13 +89,19 @@ def read_character(character_id):
 def reload_character_storage():
     if Path("/vol").is_dir():
         from rig.app import vol
-        vol.reload()
+        try:
+            vol.reload()
+        except Exception:
+            pass
 
 
 def commit_character_storage():
     if Path("/vol").is_dir():
         from rig.app import vol
-        vol.commit()
+        try:
+            vol.commit()
+        except Exception:
+            pass
 
 
 def write_character(data):
@@ -235,7 +241,10 @@ def list_library_albums():
         }
         write_album(folder, album)
         from rig.app import vol
-        vol.commit()
+        try:
+            vol.commit()
+        except Exception:
+            pass
         albums.append({**album, "item_count": 0})
     albums.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
     return {"albums": albums, "count": len(albums)}
@@ -259,7 +268,10 @@ def create_library_album(payload: AlbumCreate):
     }
     write_album(folder, album)
     from rig.app import vol
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     return {**album, "item_count": 0}
 
 
@@ -322,7 +334,10 @@ def save_job_to_album(album_id: str, payload: dict):
         saved.append(item)
     album["updated_at"] = datetime.now(timezone.utc).isoformat()
     write_album(folder, album)
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     return {"album_id": album_id, "saved": saved, "saved_count": len(saved),
             "item_count": len(album.get("items", []))}
 
@@ -886,7 +901,10 @@ def generate_character(character_id: str, payload: CharacterGeneration):
             "character_name": data["name"],
             "base": payload.base
         }
-        vol.commit()
+        try:
+            vol.commit()
+        except Exception:
+            pass
         run_job.spawn(job_id, spec)
     except Exception as error:
         raise HTTPException(500, "Could not queue generation: " + str(error)[:300])

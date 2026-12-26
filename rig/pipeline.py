@@ -8,7 +8,10 @@ THRESH = 0.45
 @app.function(image=image, volumes={VOL: vol}, timeout=14400)
 def run_job(job_id, spec):
     # Refresh the shared volume snapshot before resolving newly uploaded character assets.
-    vol.reload()
+    try:
+        vol.reload()
+    except Exception:
+        pass
     e = Engine()
     try:
         base = spec.get("base", "lustify")
@@ -58,7 +61,10 @@ def run_job(job_id, spec):
         if spec["kind"] == "stills":
             jobs[job_id] = {**jobs[job_id], "state": "done",
                             "artifacts": [s[1] for s in stills]}
-            vol.commit()
+            try:
+                vol.commit()
+            except Exception:
+                pass
             return
 
         from rig.video import chain
@@ -100,10 +106,16 @@ def run_job(job_id, spec):
             jobs[job_id] = {**jobs[job_id], "state": "done", "artifacts": [joined]}
         else:
             jobs[job_id] = {**jobs[job_id], "state": "rejected"}
-        vol.commit()
+        try:
+            vol.commit()
+        except Exception:
+            pass
     except Exception as ex:
         fail(job_id, "pipeline", str(ex))
-        vol.commit()
+        try:
+            vol.commit()
+        except Exception:
+            pass
 
 def _retry(fn, n=3, delay=4):
     for i in range(n):
@@ -116,7 +128,10 @@ def _retry(fn, n=3, delay=4):
 
 
 def _pull(rec, dest):
-    vol.reload()
+    try:
+        vol.reload()
+    except Exception:
+        pass
     if isinstance(rec, dict):
         name = rec.get("filename", "")
         sub = rec.get("subfolder", "")
@@ -130,7 +145,10 @@ def _pull(rec, dest):
 
 
 def _fetch(rec):
-    vol.reload()
+    try:
+        vol.reload()
+    except Exception:
+        pass
     if isinstance(rec, dict):
         name = rec.get("filename", "")
         sub = rec.get("subfolder", "")

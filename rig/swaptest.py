@@ -15,7 +15,10 @@ IMG = (modal.Image.debian_slim(python_version="3.11")
 def run(src, tgt, out):
     os.environ["INSIGHT_ROOT"] = "/vol/models/insightface"
     swap.still(src, tgt, out)
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     return out
 
 @app.local_entrypoint()

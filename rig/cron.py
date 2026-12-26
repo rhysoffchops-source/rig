@@ -9,7 +9,10 @@ def prune():
             p = os.path.join(root, d)
             if os.path.isdir(p) and os.path.getmtime(p) < keep:
                 shutil.rmtree(p, ignore_errors=True)
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     return "pruned"
 
 @app.function(image=image, volumes={VOL: vol}, schedule=modal.Cron("0 5 * * 1"))

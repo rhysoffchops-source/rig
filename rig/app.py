@@ -57,7 +57,10 @@ def stage(job_id, name, data):
     rec = jobs.get(job_id) or {"stages": []}
     rec.setdefault("stages", []).append({"stage": name, **data})
     try:
-        vol.commit()
+        try:
+            vol.commit()
+        except Exception:
+            pass
     except Exception:
         pass
     jobs[job_id] = rec

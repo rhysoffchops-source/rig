@@ -39,7 +39,10 @@ class Planner:
                 raise RuntimeError("vllm exited " + str(self.p.returncode) + "\n" + tail)
             try:
                 if httpx.get("http://127.0.0.1:8000/health", timeout=2).status_code == 200:
-                    vol.commit()
+                    try:
+                        vol.commit()
+                    except Exception:
+                        pass
                     return
             except Exception:
                 pass
