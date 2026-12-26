@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 from rig.app import app, image, vol, VOL, OUT, jobs
+from rig.engine import Engine
 
 CATALOG_FILE = Path(__file__).resolve().parent / "definitions" / "catalog.json"
 THUMB_ROOT = Path("/vol/characters/_library/scenario-thumbnails")
@@ -11,8 +12,6 @@ THUMB_ROOT = Path("/vol/characters/_library/scenario-thumbnails")
 
 @app.function(image=image, volumes={VOL: vol}, timeout=14400, scaledown_window=60)
 def generate_catalog_thumbnails(job_id: str):
-    from rig.engine import Engine
-
     catalog = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
     THUMB_ROOT.mkdir(parents=True, exist_ok=True)
     engine = Engine()
