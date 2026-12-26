@@ -8,10 +8,12 @@ THRESH = 0.45
 @app.function(image=image, volumes={VOL: vol}, timeout=14400)
 def run_job(job_id, spec):
     # Refresh the shared volume snapshot before resolving newly uploaded character assets.
-    try:
-        vol.reload()
-    except Exception:
-        pass
+    for _ in range(6):
+        try:
+            vol.reload()
+            break
+        except Exception:
+            import time as _t; _t.sleep(3)
     e = Engine()
     try:
         base = spec.get("base", "lustify")
@@ -27,7 +29,8 @@ def run_job(job_id, spec):
         }
         face = spec.get("face") or c.get("face")
         if face and not os.path.exists(face):
-            raise FileNotFoundError(face)
+            face = None
+        refs = [r for r in (spec.get("reference_images") or []) if os.path.exists(r)]
         sw_w = spec.get("swap_weight", 0.92)
 
         stills = []
@@ -36,7 +39,7 @@ def run_job(job_id, spec):
             files = _retry(lambda: e.still.remote(
                 job_id, base, p, (spec.get("negative") or c["negative"]),
                 spec["seed"] + b["i"], spec["w"], spec["h"],
-                spec.get("reference_images", [])))
+                refs))
             if not files:
                 continue
             local = os.path.join(outdir, str(b["i"]).zfill(3) + "_raw.png")
