@@ -25,16 +25,16 @@ def generate_catalog_thumbnails(job_id: str):
             for scenario in category["scenarios"]:
                 filename = scenario["id"] + ".png"
                 destination = THUMB_ROOT / filename
-                if destination.is_file() and destination.stat().st_size > 0:
+                if False:
                     skipped += 1
                     completed += 1
                     continue
                 prompt = (
-                    scenario["prompt"] + " Create a polished editorial contact-sheet thumbnail, "
+                    scene_prompt(category, scenario) +
                     "single adult fictional subject, clear readable silhouette, no text or watermark."
                 )[:1800]
                 files = engine.still.remote(
-                    job_id, "lustify", prompt,
+                    job_id, "chroma", prompt,
                     scenario.get("negative_prompt", "low quality, blur, text, watermark"),
                     840000 + int(category["id"]) * 100 + int(scenario["index"]), 512, 512
                 )
@@ -69,3 +69,24 @@ def generate_catalog_thumbnails(job_id: str):
                         "completed": completed, "skipped": skipped, "error": str(error)[:1000]}
         vol.commit()
         raise
+
+ACTS = json.loads((Path(__file__).resolve().parent / "definitions" / "acts.json").read_text(encoding="utf-8"))
+
+DIRECTIONS = [
+    "on her back, three-quarter overhead",
+    "on all fours, hips toward camera",
+    "kneeling upright, thighs apart",
+    "back flat against a wall, one knee raised",
+    "straddling, hips pressed down",
+    "bent forward at the hips, taken from behind",
+    "seated and leaning back on her hands, legs open",
+    "on her side, top leg drawn up over the lower",
+]
+
+SUFFIX = "ultra realistic photo, 35mm, natural skin texture, visible pores, soft directional light, no text, no watermark"
+
+
+def scene_prompt(category, scenario):
+    act = ACTS.get(str(category.get("id")), "nude, explicit sex")
+    index = int(scenario.get("index", 1) or 1)
+    return f"{act}, {DIRECTIONS[(index - 1) % len(DIRECTIONS)]}, nude, {SUFFIX}"
