@@ -660,6 +660,8 @@ def build():
             "8": {"class_type": "UNETLoader", "inputs": {"unet_name": "Chroma1-HD-fp8mixed.safetensors", "weight_dtype": "default"}},
             "9": {"class_type": "VAELoader", "inputs": {"vae_name": "vae/ae.safetensors"}},
         }
+        if len(payload.get("refs") or []) >= 2:
+            return _compose(payload)
         refs = payload.get("refs") or []
         reference_metadata = payload.get("reference_metadata") or []
         if len(reference_metadata) != len(refs):
@@ -1171,6 +1173,63 @@ def build():
         if not record or record.get("kind") != "v2v":
             return JSONResponse({"error": "Video job not found"}, status_code=404)
         return record
+
+
+
+QNODE_CANDIDATES = ("TextEncodeQwenImageEditPlus", "TextEncodeQwenImageEdit")
+
+
+def _qwen_graph(prompt, img1, img2, seed, w=1024, h=1280):
+    from rig import comfy
+    nodes = comfy._get("/object_info")
+    enc = next((n for n in QNODE_CANDIDATES if n in nodes), None)
+    if not enc:
+        raise RuntimeError("no qwen edit node; have: " +
+                           ",".join(k for k in nodes if "Qwen" in k)[:300])
+    g = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "qwen_image_edit_2509_fp8.safetensors", "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_2.5_vl_7b_fp8_scaled.safetensors", "type": "qwen_image"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": "vae/qwen_image_vae.safetensors"}},
+        "4": {"class_type": "LoadImage", "inputs": {"image": img1}},
+        "5": {"class_type": "LoadImage", "inputs": {"image": img2}},
+        "6": {"class_type": "ImageScale", "inputs": {"image": ["4", 0], "upscale_method": "lanczos", "width": w, "height": h, "crop": "disabled"}},
+        "7": {"class_type": "ImageScale", "inputs": {"image": ["5", 0], "upscale_method": "lanczos", "width": w, "height": h, "crop": "disabled"}},
+        "9": {"class_type": enc, "inputs": {"clip": ["2", 0], "vae": ["3", 0], "prompt": prompt, "image1": ["6", 0], "image2": ["7", 0]}},
+        "12": {"class_type": enc, "inputs": {"clip": ["2", 0], "vae": ["3", 0], "prompt": NEG, "image1": ["6", 0], "image2": ["7", 0]}},
+        "10": {"class_type": "EmptySD3LatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
+    }
+    if "ModelSamplingAuraFlow" in nodes:
+        g["8"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 3.1}}
+        model = ["8", 0]
+    else:
+        model = ["1", 0]
+    g["11"] = {"class_type": "KSampler", "inputs": {"model": model, "positive": ["9", 0], "negative": ["12", 0],
+              "latent_image": ["10", 0], "seed": seed, "steps": 20, "cfg": 3.0,
+              "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
+    g["13"] = {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}}
+    g["14"] = {"class_type": "SaveImage", "inputs": {"images": ["13", 0], "filename_prefix": "q"}}
+    return g
+
+
+def _compose(payload):
+    import base64 as _b
+    from rig import comfy
+    refs = payload.get("refs") or []
+    names = []
+    for i, r in enumerate(refs[:2]):
+        path = "/tmp/c%d.png" % i
+        open(path, "wb").write(_b.b64decode(r.split(",")[-1]))
+        names.append(comfy.upload(path, "c%d.png" % i))
+    prompt = (payload.get("prompt") or "").strip()
+    g = _qwen_graph(prompt, names[0], names[1], random.randint(1, 10**9))
+    try:
+        files = comfy.run(g, timeout=600)
+    except Exception as e:
+        return JSONResponse({"error": str(e)[:220]}, status_code=500)
+    if not files:
+        return JSONResponse({"error": "no output"}, status_code=500)
+    return {"url": "/img/" + files[0]["filename"]}
+
 
     return w
 
