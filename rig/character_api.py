@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel, Field
 from rig.catalog import generate_catalog_thumbnails
+from rig.pipeline import run_job
 from rig.app import jobs
 
 router = APIRouter(tags=["Characters"])
