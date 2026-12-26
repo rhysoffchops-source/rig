@@ -41,7 +41,7 @@ class CharacterCreate(BaseModel):
     personality: str = ""
     backstory: str = ""
     trigger_token: str = ""
-    model: str = "sdxl"
+    model: str = "chroma"
     tags: list[str] = Field(default_factory=list)
 
 class ScenarioCreate(BaseModel):
@@ -406,7 +406,7 @@ def seed_catalog(payload: CatalogSeed):
                 "appearance": profile["appearance"], "personality": profile["personality"],
                 "backstory": profile["backstory"],
                 "trigger_token": "rig_" + category["id"] + "_" + str(index + 1),
-                "model": "lustify", "tags": profile["tags"], "scenarios": [],
+                "model": "chroma", "tags": profile["tags"], "scenarios": [],
                 "catalog_key": profile["key"], "build": profile["build"],
                 "hair": profile["hair"], "styling": profile["styling"],
                 "persona": profile["persona"], "created_at": now, "updated_at": now
@@ -656,7 +656,7 @@ def export_character(character_id: str):
 
 class CharacterGeneration(BaseModel):
     kind: str = "stills"
-    base: str = "lustify"
+    base: str = "chroma"
     scenario_id: Optional[str] = None
     prompt: str = ""
     negative_prompt: str = ""
@@ -694,7 +694,7 @@ async def upload_identity(character_id: str, file: UploadFile = File(...)):
             "bytes": len(content)}
 
 
-SUPPORTED_GENERATION_BASES = {"lustify", "biglust", "pony", "chroma"}
+SUPPORTED_GENERATION_BASES = {"chroma", "lustify"}
 
 
 @router.get("/{character_id}/generation/models")
