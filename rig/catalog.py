@@ -53,13 +53,13 @@ def generate_catalog_thumbnails(job_id: str):
                 shutil.copy2(source, destination)
                 if destination.stat().st_size < 1024:
                     raise RuntimeError("Generated thumbnail is unexpectedly small: " + filename)
-                vol.commit()
+                _commit()
                 completed += 1
                 if completed % 3 == 0 or completed == total:
                     jobs[job_id] = {"state": "running", "kind": "catalog_thumbnails",
                                     "total": total, "completed": completed,
                                     "skipped": skipped, "current": filename}
-        vol.commit()
+        _commit()
         jobs[job_id] = {"state": "done", "kind": "catalog_thumbnails", "total": total,
                         "completed": completed, "skipped": skipped,
                         "generated": completed - skipped, "directory": str(THUMB_ROOT)}
@@ -67,7 +67,7 @@ def generate_catalog_thumbnails(job_id: str):
     except Exception as error:
         jobs[job_id] = {"state": "failed", "kind": "catalog_thumbnails", "total": total,
                         "completed": completed, "skipped": skipped, "error": str(error)[:1000]}
-        vol.commit()
+        _commit()
         raise
 
 ACTS = json.loads((Path(__file__).resolve().parent / "definitions" / "acts.json").read_text(encoding="utf-8"))
@@ -90,3 +90,14 @@ def scene_prompt(category, scenario):
     act = ACTS.get(str(category.get("id")), "nude, explicit sex")
     index = int(scenario.get("index", 1) or 1)
     return f"{act}, {DIRECTIONS[(index - 1) % len(DIRECTIONS)]}, nude, {SUFFIX}"
+
+
+def _commit(tries=6):
+    import time as _t
+    for _ in range(tries):
+        try:
+            vol.commit()
+            return True
+        except Exception:
+            _t.sleep(3)
+    return False
