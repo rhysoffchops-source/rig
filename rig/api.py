@@ -369,3 +369,8 @@ def status(jid: str):
 def api():
     _deployment_revision = "rig-api-asgi-health-20261226-02"
     return web
+
+
+# Register the Studio web server in the same Modal App deployment as the API.
+# studio.py keeps its ComfyUI/Pillow/model imports inside request or startup paths.
+import studio as _studio_entrypoint
