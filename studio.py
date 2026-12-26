@@ -1,5 +1,5 @@
 import os, random, shutil, subprocess, modal
-from rig.app import app, vol, image, VOL, MOD
+from rig.app import app, vol, image, VOL, MOD, jobs
 
 OUTDIR = "/vol/library/files"
 DB_PATH = "/vol/library/library.db"
@@ -192,8 +192,8 @@ a{color:var(--gl)}
  <div id="v2v-fields">
   <label>Source video · up to 20 seconds / 100 MB</label>
   <div class="ref"><label for="source-video">Source video</label><input class="file-control" id="source-video" type="file" accept="video/mp4,video/webm,video/quicktime,video/*"><div id="source-video-preview" class="small">The complete source clip is used as motion and structure conditioning, not just sampled screenshots.</div></div>
-  <label>Optional style / identity reference image</label>
-  <div class="ref"><label for="v2v-style-image">Optional style / identity reference</label><input class="file-control" id="v2v-style-image" type="file" accept="image/*"><div id="v2v-style-preview" class="small">Optional. Guides the appearance of the transformed video.</div></div>
+  <label>Reference images · up to two</label>
+  <div class="ref"><label for="v2v-reference-images">Style / identity references</label><input class="file-control" id="v2v-reference-images" type="file" accept="image/*" multiple><div id="v2v-reference-preview" class="grid"></div><div class="small">Both references are combined into one labelled conditioning board for Wan VACE. With no references, source-only video conditioning is used.</div></div>
   <label>Video conditioning strength <span id="video-strength-value">0.90</span></label>
   <input id="video-strength" type="range" min="0.1" max="1" step="0.05" value="0.9" style="width:100%;accent-color:var(--g)">
   <div class="small">Higher values preserve more of the source video's structure and motion. Lower values allow stronger prompt-driven changes.</div>
@@ -436,12 +436,13 @@ async function makeVideo(){
  const startFrame=videoEl("video-frame").files[0]||null;
  const imageRefs=Array.from(videoEl("video-references").files);
  const sourceVideo=videoEl("source-video").files[0]||null;
- const styleImage=videoEl("v2v-style-image").files[0]||null;
+ const v2vReferences=Array.from(videoEl("v2v-reference-images").files);
  if(!prompt){videoEl("video-status").textContent="Enter a transformation prompt.";return}
  if(mode==="v2v"&&!sourceVideo){videoEl("video-status").textContent="Choose a source video to transform.";return}
  if(mode==="i2v"&&!startFrame){videoEl("video-status").textContent="Choose a starting frame image.";return}
  if(sourceVideo&&sourceVideo.size>100*1024*1024){videoEl("video-status").textContent="Source video exceeds the 100 MB upload limit.";return}
- if(styleImage&&styleImage.size>20*1024*1024){videoEl("video-status").textContent="Style reference image exceeds the 20 MB upload limit.";return}
+ if(v2vReferences.length>2){videoEl("video-status").textContent="Choose up to two VACE reference images.";return}
+ if(v2vReferences.some(file=>file.size>20*1024*1024)){videoEl("video-status").textContent="Each VACE reference image must be 20 MB or smaller.";return}
  if(imageRefs.length+(startFrame?1:0)>12){videoEl("video-status").textContent="Choose up to 12 image inputs including the starting frame.";return}
  const button=videoEl("make-video");
  button.disabled=true;
@@ -452,8 +453,8 @@ async function makeVideo(){
   if(mode==="v2v"){
    body.source_video=await file64(sourceVideo);
    body.source_video_name=sourceVideo.name;
-   body.style_image=styleImage?await file64(styleImage):"";
-   body.style_image_name=styleImage?styleImage.name:"";
+   body.style_images=await Promise.all(v2vReferences.map(file64));
+   body.style_image_names=v2vReferences.map(file=>file.name);
    body.strength=Number(videoEl("video-strength").value);
   }else{
    body.start_image=await file64(startFrame);
@@ -467,8 +468,22 @@ async function makeVideo(){
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify(body)
   });
-  const data=await response.json();
+  let data=await response.json();
   if(!response.ok||data.error)throw new Error(data.error||"Video generation failed");
+  if(mode==="v2v"){
+   if(!data.job)throw new Error("VACE did not return a pollable job ID");
+   const jobId=data.job;
+   for(;;){
+    const statusResponse=await fetch("/video/jobs/"+encodeURIComponent(jobId));
+    const status=await statusResponse.json();
+    if(!statusResponse.ok)throw new Error(status.error||"Could not read VACE job status");
+    const latest=(status.stages||[]).slice(-1)[0];
+    videoEl("video-status").textContent="VACE job "+jobId+" · "+status.state+" · "+(status.stage||"queued")+(latest&&latest.detail?" · "+JSON.stringify(latest.detail):"");
+    if(status.state==="failed")throw new Error(status.error||"VACE job failed");
+    if(status.state==="done"){data=status.result;break;}
+    await new Promise(resolve=>setTimeout(resolve,2500));
+   }
+  }
   const video=document.createElement("video");
   video.src=data.url+"?t="+Date.now();
   video.controls=true;
@@ -476,7 +491,7 @@ async function makeVideo(){
   video.autoplay=true;
   video.style.width="100%";
   videoEl("video-result").append(video);
-  videoEl("video-status").textContent=mode==="v2v"?"Wan VACE video-to-video complete. Source motion and soundtrack preserved; result saved to library.":"Wan 2.2 image-to-video complete. Result saved to library.";
+  videoEl("video-status").textContent=mode==="v2v"?"Wan VACE complete · "+data.width+"×"+data.height+" · "+data.frames+" frames · "+data.bytes+" bytes · "+data.references_conditioned+" references conditioned.":"Wan 2.2 image-to-video complete. Result saved to library.";
   await loadLibrary();
  }catch(error){
   videoEl("video-status").textContent="Video generation failed: "+error.message;
@@ -502,9 +517,10 @@ videoEl("source-video").addEventListener("change",()=>{
  const file=videoEl("source-video").files[0];
  videoEl("source-video-preview").textContent=file?"SOURCE VIDEO · "+file.name+" · "+(file.size/1048576).toFixed(1)+" MB":"No source video selected.";
 });
-videoEl("v2v-style-image").addEventListener("change",()=>{
- const file=videoEl("v2v-style-image").files[0];
- videoEl("v2v-style-preview").textContent=file?"STYLE REFERENCE · "+file.name:"Optional. Guides the appearance of the transformed video.";
+videoEl("v2v-reference-images").addEventListener("change",()=>{
+ const preview=videoEl("v2v-reference-preview");preview.replaceChildren();
+ const files=Array.from(videoEl("v2v-reference-images").files);
+ files.forEach((file,index)=>{const card=document.createElement("div");card.className="ref";const img=document.createElement("img");img.src=URL.createObjectURL(file);img.alt=file.name;img.style.width="100%";img.style.height="100px";img.style.objectFit="cover";const caption=document.createElement("div");caption.className="small";caption.textContent="VACE REFERENCE "+(index+1)+" · "+file.name;card.append(img,caption);preview.append(card)});
 });
 videoEl("video-strength").addEventListener("input",()=>videoEl("video-strength-value").textContent=Number(videoEl("video-strength").value).toFixed(2));
 videoEl("make-video").addEventListener("click",makeVideo);
@@ -516,7 +532,7 @@ setVideoMode();
 def build():
     import base64
     import urllib.request
-    from fastapi import FastAPI
+    from fastapi import FastAPI, BackgroundTasks
     from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
     w = FastAPI()
 
@@ -800,8 +816,186 @@ def build():
         return {"id": record_id, "url": "/img/" + safe_name}
 
 
+    def update_video_job(job_id, state=None, stage=None, detail=None, result=None, error=None):
+        import datetime
+        record = dict(jobs.get(job_id) or {"job": job_id, "kind": "v2v", "stages": []})
+        if state:
+            record["state"] = state
+        if stage:
+            record["stage"] = stage
+            record.setdefault("stages", []).append({
+                "stage": stage,
+                "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "detail": detail or {}
+            })
+        if result is not None:
+            record["result"] = result
+        if error:
+            record["error"] = error[:1200]
+        jobs[job_id] = record
+        return record
+
+    def process_vace_job(job_id, payload):
+        import base64, io, json, tempfile, uuid
+        from pathlib import Path
+        from PIL import Image, ImageOps, ImageDraw
+        from rig import comfy, vace
+
+        work_dir = tempfile.mkdtemp(prefix="rig-vace-request-")
+        result = None
+        try:
+            update_video_job(job_id, state="running", stage="source_received", detail={
+                "filename": payload.get("source_video_name") or "source-video",
+                "bytes": len(payload.get("source_video") or "") * 3 // 4
+            })
+            source_bytes = base64.b64decode((payload.get("source_video") or "").split(",")[-1], validate=True)
+            if not source_bytes or len(source_bytes) > 100 * 1024 * 1024:
+                raise ValueError("Source video is empty or exceeds the 100 MB upload limit")
+            source_path = os.path.join(work_dir, "source-video.mp4")
+            with open(source_path, "wb") as handle:
+                handle.write(source_bytes)
+            update_video_job(job_id, stage="source_saved", detail={
+                "path": "source-video.mp4", "bytes": len(source_bytes),
+                "input_node": "LoadVideo.file"
+            })
+
+            reference_payloads = list(payload.get("style_images") or [])
+            reference_names = list(payload.get("style_image_names") or [])
+            if not reference_payloads and payload.get("style_image"):
+                reference_payloads = [payload["style_image"]]
+                reference_names = [payload.get("style_image_name") or "style-reference"]
+            if len(reference_payloads) > 2:
+                raise ValueError("Wan VACE accepts up to two style reference images")
+            if len(reference_names) != len(reference_payloads):
+                reference_names = ["reference-" + str(index + 1) for index in range(len(reference_payloads))]
+
+            style_path = None
+            if reference_payloads:
+                reference_images = []
+                for index, encoded in enumerate(reference_payloads):
+                    raw = base64.b64decode(encoded.split(",")[-1], validate=True)
+                    if not raw or len(raw) > 20 * 1024 * 1024:
+                        raise ValueError("Reference image " + str(index + 1) + " is empty or exceeds 20 MB")
+                    with Image.open(io.BytesIO(raw)) as source:
+                        reference_images.append(ImageOps.exif_transpose(source).convert("RGB"))
+                if len(reference_images) == 1:
+                    style_path = os.path.join(work_dir, "style-reference.png")
+                    reference_images[0].save(style_path, format="PNG")
+                else:
+                    board = Image.new("RGB", (832, 1216), (22, 20, 22))
+                    draw = ImageDraw.Draw(board)
+                    tile_width, tile_height = 416, 1216
+                    for index, source in enumerate(reference_images):
+                        fitted = ImageOps.contain(source, (tile_width - 24, tile_height - 64))
+                        x = index * tile_width + (tile_width - fitted.width) // 2
+                        y = 48 + (tile_height - 64 - fitted.height) // 2
+                        board.paste(fitted, (x, y))
+                        draw.text((index * tile_width + 14, 14), "REFERENCE " + str(index + 1), fill=(245, 220, 160))
+                    style_path = os.path.join(work_dir, "style-reference-board.png")
+                    board.save(style_path, format="PNG")
+                update_video_job(job_id, stage="references_prepared", detail={
+                    "count": len(reference_payloads), "filenames": reference_names,
+                    "conditioning_image": "style-reference-board.png" if len(reference_payloads) == 2 else "style-reference.png",
+                    "graph_input": "WanVaceToVideo.reference_image"
+                })
+            else:
+                update_video_job(job_id, stage="source_only_mode", detail={
+                    "references": 0, "reason": "No reference images supplied"
+                })
+
+            if not comfy.ready(timeout=180):
+                raise RuntimeError("ComfyUI is not ready")
+            nodes = comfy._get("/object_info")
+            required_nodes = (
+                "UNETLoader", "CLIPLoader", "VAELoader", "LoadVideo",
+                "GetVideoComponents", "CLIPTextEncode", "WanVaceToVideo",
+                "ModelSamplingSD3", "KSampler", "TrimVideoLatent",
+                "VAEDecode", "CreateVideo", "SaveVideo"
+            )
+            absent = [name for name in required_nodes if name not in nodes]
+            if absent:
+                raise RuntimeError("Wan VACE nodes missing: " + ", ".join(absent))
+            wan_inputs = nodes["WanVaceToVideo"].get("input", {})
+            reference_supported = (
+                "reference_image" in wan_inputs.get("required", {})
+                or "reference_image" in wan_inputs.get("optional", {})
+            )
+            if style_path and not reference_supported:
+                update_video_job(job_id, stage="references_unsupported", detail={
+                    "count": len(reference_payloads),
+                    "reason": "Installed WanVaceToVideo node has no reference_image input; continuing source-only"
+                })
+                style_path = None
+            required_models = (vace.DIFFUSION_MODEL, vace.TEXT_ENCODER, vace.VAE_MODEL)
+            missing = [name for name in required_models if not os.path.isfile(os.path.join(MOD, name))]
+            if missing:
+                raise RuntimeError("Wan VACE model files missing from /vol/models: " + ", ".join(missing))
+
+            update_video_job(job_id, stage="vace_ready", detail={
+                "workflow": "wan2.1_vace_14B_video_to_video",
+                "source_video_input": "LoadVideo.file -> GetVideoComponents.video -> WanVaceToVideo.control_video",
+                "reference_supported": reference_supported,
+                "reference_count_conditioned": len(reference_payloads) if style_path else 0,
+                "reference_input": "WanVaceToVideo.reference_image" if style_path else None,
+                "models": list(required_models)
+            })
+
+            def progress(stage_name, detail):
+                update_video_job(job_id, stage=stage_name, detail=detail)
+
+            result = vace.generate_video(
+                source_path=source_path,
+                prompt=(payload.get("prompt") or "").strip(),
+                comfy=comfy,
+                reference_path=style_path,
+                strength=payload.get("strength", 0.9),
+                progress_callback=progress,
+                reference_images_supported=reference_supported
+            )
+            safe_name = result["filename"]
+            destination = os.path.join(OUTDIR, safe_name)
+            shutil.copy2(result["path"], destination)
+            vol.commit()
+            settings = {
+                key: value for key, value in result.items()
+                if key not in {"path", "work_dir", "filename"}
+            }
+            refs = [{
+                "role": "source_video",
+                "filename": payload.get("source_video_name") or "source-video"
+            }]
+            refs.extend({"role": "style_reference", "filename": name} for name in reference_names if style_path)
+            record_id = save_generation(
+                prompt=payload["prompt"], filename=safe_name,
+                refs=refs, settings=settings, kind="video"
+            )
+            result_payload = {
+                "id": record_id,
+                "url": "/img/" + safe_name,
+                "kind": "video",
+                "workflow": result["workflow"],
+                "duration": result["duration"],
+                "chunks": result["chunks"],
+                "frames": result["frames"],
+                "width": result["width"],
+                "height": result["height"],
+                "audio_preserved": result["audio_preserved"],
+                "bytes": os.path.getsize(destination),
+                "references_conditioned": len(reference_names) if style_path else 0
+            }
+            update_video_job(job_id, state="done", stage="output_saved", detail={
+                "filename": safe_name, "bytes": result_payload["bytes"],
+                "width": result_payload["width"], "height": result_payload["height"]
+            }, result=result_payload)
+        except Exception as error:
+            update_video_job(job_id, state="failed", stage="failed", error=str(error))
+        finally:
+            if result and result.get("work_dir"):
+                shutil.rmtree(result["work_dir"], ignore_errors=True)
+            shutil.rmtree(work_dir, ignore_errors=True)
+
     @w.post("/video")
-    async def generate_video(payload: dict):
+    async def generate_video(payload: dict, background_tasks: BackgroundTasks):
         import base64, json, tempfile, uuid, urllib.parse, urllib.request
         from pathlib import Path
         from fastapi.responses import JSONResponse
@@ -811,99 +1005,59 @@ def build():
         prompt = (payload.get("prompt") or "").strip()
         if not prompt:
             return JSONResponse({"error": "A transformation prompt is required"}, status_code=400)
+
+        if mode == "v2v":
+            source_encoded = payload.get("source_video") or ""
+            if not source_encoded:
+                return JSONResponse({"error": "Choose a source video to transform"}, status_code=400)
+            try:
+                source_bytes = base64.b64decode(source_encoded.split(",")[-1], validate=True)
+            except Exception:
+                return JSONResponse({"error": "Source video is not valid base64"}, status_code=400)
+            if not source_bytes:
+                return JSONResponse({"error": "Source video is empty"}, status_code=400)
+            if len(source_bytes) > 100 * 1024 * 1024:
+                return JSONResponse({"error": "Source video exceeds the 100 MB upload limit"}, status_code=413)
+            references = list(payload.get("style_images") or [])
+            names = list(payload.get("style_image_names") or [])
+            if not references and payload.get("style_image"):
+                references = [payload["style_image"]]
+                names = [payload.get("style_image_name") or "style-reference"]
+            if len(references) > 2:
+                return JSONResponse({"error": "Wan VACE accepts up to two reference images"}, status_code=400)
+            for index, encoded in enumerate(references):
+                try:
+                    raw = base64.b64decode(encoded.split(",")[-1], validate=True)
+                except Exception:
+                    return JSONResponse({"error": "Reference image " + str(index + 1) + " is not valid base64"}, status_code=400)
+                if not raw or len(raw) > 20 * 1024 * 1024:
+                    return JSONResponse({"error": "Reference image " + str(index + 1) + " is empty or exceeds 20 MB"}, status_code=413)
+            if len(names) != len(references):
+                names = ["reference-" + str(index + 1) for index in range(len(references))]
+            job_id = "vace-" + uuid.uuid4().hex[:12]
+            jobs[job_id] = {
+                "job": job_id, "state": "queued", "kind": "v2v", "stage": "queued",
+                "stages": [{"stage": "queued", "detail": {
+                    "source_video": payload.get("source_video_name") or "source-video",
+                    "source_bytes": len(source_bytes), "reference_images": names
+                }}]
+            }
+            background_tasks.add_task(process_vace_job, job_id, {
+                "source_video": source_encoded,
+                "source_video_name": payload.get("source_video_name") or "source-video",
+                "style_images": references,
+                "style_image_names": names,
+                "prompt": prompt,
+                "strength": payload.get("strength", 0.9)
+            })
+            return JSONResponse({"job": job_id, "state": "queued", "status_url": "/video/jobs/" + job_id}, status_code=202)
+
+        if mode != "i2v":
+            return JSONResponse({"error": "mode must be v2v or i2v"}, status_code=400)
         if not comfy.ready(timeout=180):
             return JSONResponse({"error": "ComfyUI is not ready"}, status_code=503)
-
         try:
             nodes = comfy._get("/object_info")
-            if mode == "v2v":
-                required_nodes = (
-                    "UNETLoader", "CLIPLoader", "VAELoader", "LoadVideo",
-                    "GetVideoComponents", "CLIPTextEncode", "WanVaceToVideo",
-                    "ModelSamplingSD3", "KSampler", "TrimVideoLatent",
-                    "VAEDecode", "CreateVideo", "SaveVideo"
-                )
-                absent = [name for name in required_nodes if name not in nodes]
-                if absent:
-                    return JSONResponse({
-                        "error": "Wan VACE requires newer ComfyUI video nodes: " + ", ".join(absent)
-                    }, status_code=503)
-                from rig import vace
-                source_encoded = payload.get("source_video") or ""
-                if not source_encoded:
-                    return JSONResponse({"error": "Choose a source video to transform"}, status_code=400)
-                source_bytes = base64.b64decode(source_encoded.split(",")[-1], validate=True)
-                if len(source_bytes) > 100 * 1024 * 1024:
-                    return JSONResponse({"error": "Source video exceeds the 100 MB upload limit"}, status_code=413)
-                work_dir = tempfile.mkdtemp(prefix="rig-vace-request-")
-                source_path = os.path.join(work_dir, "source-video.mp4")
-                with open(source_path, "wb") as handle:
-                    handle.write(source_bytes)
-                style_path = None
-                style_encoded = payload.get("style_image") or ""
-                style_name = payload.get("style_image_name") or ""
-                if style_encoded:
-                    style_bytes = base64.b64decode(style_encoded.split(",")[-1], validate=True)
-                    if len(style_bytes) > 20 * 1024 * 1024:
-                        shutil.rmtree(work_dir, ignore_errors=True)
-                        return JSONResponse({"error": "Style reference image exceeds the 20 MB upload limit"}, status_code=413)
-                    from PIL import Image, ImageOps
-                    import io
-                    style_path = os.path.join(work_dir, "style-reference.png")
-                    with Image.open(io.BytesIO(style_bytes)) as source:
-                        ImageOps.exif_transpose(source).convert("RGB").save(style_path, format="PNG")
-                required_models = (vace.DIFFUSION_MODEL, vace.TEXT_ENCODER, vace.VAE_MODEL)
-                missing = [name for name in required_models if not os.path.isfile(os.path.join(MOD, name))]
-                if missing:
-                    shutil.rmtree(work_dir, ignore_errors=True)
-                    return JSONResponse({
-                        "error": "Wan VACE model files missing from /vol/models: " + ", ".join(missing)
-                    }, status_code=503)
-                try:
-                    result = vace.generate_video(
-                        source_path=source_path,
-                        prompt=prompt,
-                        comfy=comfy,
-                        reference_path=style_path,
-                        strength=payload.get("strength", 0.9)
-                    )
-                    safe_name = result["filename"]
-                    destination = os.path.join(OUTDIR, safe_name)
-                    shutil.copy2(result["path"], destination)
-                    vol.commit()
-                    settings = {
-                        key: value for key, value in result.items()
-                        if key not in {"path", "work_dir", "filename"}
-                    }
-                    refs = [{
-                        "role": "source_video",
-                        "filename": payload.get("source_video_name") or "source-video"
-                    }]
-                    if style_path:
-                        refs.append({"role": "style_reference", "filename": style_name or "style-reference"})
-                    record_id = save_generation(
-                        prompt=prompt,
-                        filename=safe_name,
-                        refs=refs,
-                        settings=settings,
-                        kind="video"
-                    )
-                    return JSONResponse({
-                        "id": record_id,
-                        "url": "/img/" + safe_name,
-                        "kind": "video",
-                        "workflow": result["workflow"],
-                        "duration": result["duration"],
-                        "chunks": result["chunks"],
-                        "audio_preserved": result["audio_preserved"],
-                        "bytes": os.path.getsize(destination)
-                    })
-                finally:
-                    shutil.rmtree(result.get("work_dir", ""), ignore_errors=True) if "result" in locals() and result.get("work_dir") else None
-                    shutil.rmtree(work_dir, ignore_errors=True)
-
-            if mode != "i2v":
-                return JSONResponse({"error": "mode must be v2v or i2v"}, status_code=400)
             required_models = {
                 "wan2.2_ti2v_5B_fp16.safetensors",
                 "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
@@ -1010,6 +1164,13 @@ def build():
             if "work_dir" in locals():
                 shutil.rmtree(work_dir, ignore_errors=True)
             return JSONResponse({"error": "Video generation error: " + str(error)[:700]}, status_code=500)
+
+    @w.get("/video/jobs/{job_id}")
+    def video_job_status(job_id: str):
+        record = jobs.get(job_id)
+        if not record or record.get("kind") != "v2v":
+            return JSONResponse({"error": "Video job not found"}, status_code=404)
+        return record
 
     return w
 

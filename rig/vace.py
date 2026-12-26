@@ -147,7 +147,7 @@ def build_workflow(video_filename, prompt, reference_filename, width, height,
     return workflow
 
 
-def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9):
+def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9, progress_callback=None, reference_images_supported=True):
     from PIL import Image
     from rig import comfy as comfy_module
     from urllib.parse import urlencode
@@ -161,6 +161,8 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
         raise ValueError("A transformation prompt is required")
     strength = max(0.1, min(1.0, float(strength)))
     info = _probe(source_path)
+    if progress_callback:
+        progress_callback("source_probed", {"duration": info["duration"], "width": info["width"], "height": info["height"], "has_audio": info["has_audio"]})
     work = tempfile.mkdtemp(prefix="rig-vace-")
     deadline = time.monotonic() + 6900
     try:
@@ -180,12 +182,16 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
         source_count = len(frames)
         if source_count < 1:
             raise ValueError("The source video contains no usable frames")
+        if progress_callback:
+            progress_callback("source_frames_decoded", {"frames": source_count, "fps": FPS, "source_dimensions": [info["width"], info["height"]]})
 
         reference_name = None
         if reference_path:
             if not os.path.isfile(reference_path):
                 raise FileNotFoundError("Style reference image is missing")
             reference_name = comfy.upload(reference_path, "rig-vace-style-" + uuid.uuid4().hex + ".png")
+            if progress_callback:
+                progress_callback("reference_uploaded", {"comfy_filename": reference_name, "graph_input": "WanVaceToVideo.reference_image"})
 
         final_frames = os.path.join(work, "final-frames")
         os.makedirs(final_frames)
@@ -219,7 +225,7 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
             )
 
             chunk_reference = reference_name
-            if not chunk_reference and previous_output_frame:
+            if not chunk_reference and previous_output_frame and reference_images_supported:
                 chunk_reference = comfy.upload(
                     previous_output_frame,
                     "rig-vace-continuity-" + uuid.uuid4().hex + ".png",
@@ -236,6 +242,19 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
                 filename_prefix="video/rig-vace-" + uuid.uuid4().hex,
                 length=model_length,
             )
+            if progress_callback:
+                progress_callback("vace_chunk_submitted", {
+                    "chunk": chunk_count + 1,
+                    "source_video_filename": video_name,
+                    "graph_inputs": {
+                        "LoadVideo.file": video_name,
+                        "GetVideoComponents.video": ["4", 0],
+                        "WanVaceToVideo.control_video": ["5", 0],
+                        "WanVaceToVideo.reference_image": ["15", 0] if chunk_reference else None
+                    },
+                    "frames": model_length,
+                    "strength": strength
+                })
             remaining_time = int(deadline - time.monotonic())
             if remaining_time < 60:
                 raise TimeoutError("VACE generation exceeded the 115-minute job budget")
@@ -244,6 +263,8 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
             if not videos:
                 raise RuntimeError("Wan VACE completed without returning a video file")
             output = videos[0]
+            if progress_callback:
+                progress_callback("vace_chunk_completed", {"chunk": chunk_count + 1, "output_filename": output.get("filename"), "media_type": output.get("media_type")})
             query = urlencode({
                 "filename": output["filename"],
                 "subfolder": output.get("subfolder", ""),
