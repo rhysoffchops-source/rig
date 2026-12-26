@@ -877,7 +877,6 @@ def generate_character(character_id: str, payload: CharacterGeneration):
     try:
         from rig.app import jobs, vol
         from rig.pipeline import run_job
-        import uuid
         job_id = uuid.uuid4().hex[:12]
         jobs[job_id] = {
             "state": "queued",
