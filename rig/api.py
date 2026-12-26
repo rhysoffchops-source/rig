@@ -5,22 +5,25 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse, JSONRes
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from rig.app import app, jobs, image, vol, VOL, GPU
-import studio as studio_module
-
-with image.imports():
-    import cv2
-    import numpy as np
-    from rig.pipeline import run_job
-    from rig import agent
-    from rig.face import swap
 
 
 web = FastAPI()
+
+@web.get("/health")
+def health():
+    return {"ok": True}
+
 @web.get("/build")
 def build_info():
     return {"service": "rig-api", "build": "character-generation-20261226-01"}
 
 from rig.character_api import router as character_router
+# The API owns GET /health. Filter any stale/duplicate router registration
+# before mounting so it cannot shadow the canonical health response.
+character_router.routes[:] = [
+    route for route in character_router.routes
+    if getattr(route, "path", None) != "/health"
+]
 web.include_router(character_router)
 web.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -231,14 +234,11 @@ class Spec(BaseModel):
 
 @app.function(image=image, gpu=GPU["swap"], volumes={VOL: vol}, timeout=900, scaledown_window=900)
 def swap_once(face: bytes, target: bytes, weight: float) -> bytes:
+    from rig.face import swap
     open("/tmp/a_face", "wb").write(face)
     open("/tmp/a_tgt", "wb").write(target)
     swap.still("/tmp/a_face", "/tmp/a_tgt", "/tmp/a_out.jpg", weight=weight)
     return open("/tmp/a_out.jpg", "rb").read()
-
-@web.get("/health")
-def health():
-    return {"ok": True}
 
 @web.get("/", response_class=HTMLResponse)
 @web.get("/chat", response_class=HTMLResponse)
@@ -276,6 +276,7 @@ async def stream(text: str = Form(""), hist: str = Form("[]"), sid: str = Form("
 
         def work():
             try:
+                from rig import agent
                 for item in agent.run(text, blobs, h, base=base, seed=seed):
                     q.put(item)
             except Exception as ex:
@@ -352,6 +353,7 @@ def submit(spec: Spec):
         spec.w, spec.h = RATIOS[spec.aspect_ratio]
     jid = uuid.uuid4().hex[:12]
     jobs[jid] = {"state": "queued", "stages": []}
+    from rig.pipeline import run_job
     run_job.spawn(jid, spec.model_dump())
     return {"job": jid}
 
@@ -362,7 +364,8 @@ def status(jid: str):
         raise HTTPException(404, "no job")
     return rec
 
-@app.function(image=image, volumes={VOL: vol}, timeout=3600)
+@app.function(image=image, volumes={VOL: vol}, timeout=3600, scaledown_window=900)
 @modal.asgi_app()
 def api():
+    _deployment_revision = "rig-api-asgi-health-20261226-02"
     return web

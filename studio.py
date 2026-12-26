@@ -45,11 +45,11 @@ def save_generation(prompt, filename, refs=None, parent_id=None,
     vol.commit()
     return record_id
 
-NEG = "anime, manga, illustration, cartoon, cel shading, comic art, stylized art, 3d render, CGI, game graphics, doll-like face, plastic skin, artificial skin, exaggerated features, extra limbs, warped hands, text, watermark, blurry, low resolution, oversmoothed skin, painterly texture"
+NEG = "malformed anatomy, duplicated body parts, extra limbs, fused fingers, malformed hands, distorted facial features, inconsistent character identity, unwanted text, logos, watermarks, severe blur, low resolution, compression artifacts"
 
 PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Playbun Studio</title>
+<title>RIG Studio | Professional Adult Content Creation</title>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;1,600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{--g:#C8A24A;--gl:#F0C462;--bg:#080807;--p:#101010;--ln:#26231d;--tx:#F3EDE2;--mu:#8A8478}
@@ -60,7 +60,8 @@ h1{font-family:"Playfair Display",Georgia,serif;font-size:42px;line-height:1;mar
 h1 em{color:var(--g)}
 .rule{height:1px;background:linear-gradient(90deg,var(--g),transparent);margin:16px 0}
 label{display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--mu);margin:15px 0 6px}
-textarea,input{font:inherit}
+textarea,input,select{font:inherit}
+select{width:100%;background:var(--p);border:1px solid var(--ln);color:var(--tx);padding:12px}
 textarea{width:100%;min-height:105px;background:var(--p);border:1px solid var(--ln);color:var(--tx);padding:13px;outline:0}
 button{border:0;cursor:pointer;font:600 10px ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;padding:13px 16px;color:#150f02;background:linear-gradient(180deg,var(--gl),#B8860B)}
 button.secondary{background:#211d15;color:var(--gl);border:1px solid #4a3d22}
@@ -68,7 +69,7 @@ button:disabled{opacity:.4;cursor:wait}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .ref{background:var(--p);border:1px solid var(--ln);padding:11px}
 .ref .pick{border:1px dashed #51452c;padding:13px;text-align:center;color:var(--gl);font-size:11px;cursor:pointer}
-.ref input[type=file]{display:none}
+.ref input[type=file]{display:block}
 .ref-previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:8px}.ref-previews img{width:100%;height:88px;object-fit:cover;border:1px solid var(--ln)}.ref-previews .file-count{grid-column:1/-1;color:var(--mu);font-size:10px}
 .ref input[type=range]{width:100%;accent-color:var(--g)}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}
@@ -86,47 +87,71 @@ button:disabled{opacity:.4;cursor:wait}
 .small{font-size:10px;color:var(--mu)}
 #history{font-size:11px;color:var(--mu);white-space:pre-wrap}
 a{color:var(--gl)}
+.image-studio{margin:18px 0 0;padding:20px;border:1px solid #554525;border-radius:16px;background:linear-gradient(145deg,rgba(200,162,74,.10),rgba(16,16,16,.96) 38%);box-shadow:0 18px 48px rgba(0,0,0,.24)}
+.image-studio>.studio-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid #4b3b20}
+.image-studio .studio-title h2{margin:0;font:italic 25px "Playfair Display",Georgia,serif;color:var(--gl)}
+.studio-tag{font:9px ui-monospace,monospace;letter-spacing:.18em;color:#d9bd7a;border:1px solid #66522c;border-radius:30px;padding:7px 10px;white-space:nowrap}
+.video-studio{margin-top:30px;padding:20px;border:1px solid #28536a;border-radius:16px;background:linear-gradient(145deg,rgba(36,105,137,.16),rgba(10,15,20,.98) 42%);box-shadow:0 18px 48px rgba(0,0,0,.24)}
+.video-studio .sectionhead h2{color:#8ed8f5}
+.video-studio .studio-tag{color:#a5e5fb;border-color:#376b82}
+.file-control{display:block!important;width:100%;min-height:44px;padding:9px;background:#090909;border:1px solid #51452c;border-radius:5px;color:var(--tx);font-size:11px;cursor:pointer}
+.file-control::file-selector-button{margin-right:10px;padding:9px 12px;border:1px solid #8e7137;border-radius:3px;background:#2b2416;color:#f0c462;font:600 10px ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+.file-help{margin-top:6px;color:var(--mu);font-size:10px}
+.studio-purpose{max-width:760px;margin:12px 0 0;color:#c9bda7;font-size:12px;line-height:1.75;border-left:2px solid var(--g);padding:5px 0 5px 12px}.quick-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.quick-links a{display:inline-flex;align-items:center;padding:8px 11px;border:1px solid #554525;border-radius:30px;background:#17140f;color:var(--gl);font-size:10px;text-decoration:none}
+.quick-links a:hover{background:#292113}
+@media(max-width:520px){.image-studio,.video-studio{padding:14px}.image-studio>.studio-title h2{font-size:22px}}
+.prompt-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 7px;padding:10px 12px;border:1px solid #554525;border-radius:8px;background:rgba(200,162,74,.07)}
+.prompt-toggle{display:flex;align-items:center;gap:9px;margin:0;color:var(--gl);font-size:10px;letter-spacing:.12em;cursor:pointer}
+.prompt-toggle input{width:17px;height:17px;margin:0;accent-color:var(--g)}
+.prompt-state{font-size:9px;color:var(--mu);letter-spacing:.1em}
+.enhanced-prompt{width:100%;min-height:84px;margin-top:8px;padding:10px;border:1px solid #383124;border-radius:6px;background:#0a0907;color:#c9c0ad;font:11px/1.55 ui-monospace,monospace}
+.enhanced-prompt[hidden]{display:none}
+.video-studio .prompt-tools{border-color:#28536a;background:rgba(36,105,137,.09)}
+.video-studio .prompt-toggle{color:#a5e5fb}
+.video-studio .enhanced-prompt{border-color:#254253}
 @media(min-width:650px){.gallery{grid-template-columns:repeat(4,minmax(0,1fr))}.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 
-<div class="k">Playbun · private studio</div>
-<h1>Tell it<br><em>what you want</em></h1>
-<p class="small" style="margin:10px 0 0"><a href="/atelier">Open RIG ATELIER · Characters &amp; Albums ↗</a></p>
+<div class="k">RIG STUDIO · PROFESSIONAL ADULT CONTENT CREATION</div>
+<h1>Professional adult content<br><em>creation studio</em></h1>
+<p class="studio-purpose">A dedicated character, scenario, image and video production workspace. Build fictional adult identities, direct the exact scene you want, and create consistent stills and motion.</p>
+<div class="quick-links"><a href="#gallery">Open generation library ↓</a><a href="/atelier#saved-library">Open saved character albums ↗</a><a href="/atelier">Open character studio ↗</a></div>
 <div class="rule"></div>
 
-<label>Prompt</label>
-<textarea id="prompt" placeholder="Describe the image you want to create"></textarea>
-
-<label>Reference images</label>
+<section class="image-studio" id="image-generator">
+ <div class="studio-title"><h2>Adult image production</h2><span class="studio-tag">CHARACTER · SCENARIO · STILL</span></div>
+<label for="prompt">Adult scene / character production brief</label>
+<textarea id="prompt" placeholder="Describe the adult characters, appearance, body details, wardrobe or nudity, scenario, pose, interaction, expression, setting, camera and desired visual style..."></textarea>
+<div class="prompt-tools"><label class="prompt-toggle"><input id="auto-enhance" type="checkbox" checked><span>Adult-production prompt direction</span></label><span id="enhance-state" class="prompt-state">RIG PRODUCTION DIRECTION ON</span></div>
+<div id="enhanced-prompt-wrap"><label for="enhanced-prompt" style="margin-top:7px">RIG production prompt · live model preview</label><textarea id="enhanced-prompt" class="enhanced-prompt" readonly aria-live="polite"></textarea></div>
+<div class="ref" style="margin:14px 0"><label for="source-image">Image-to-image · Source image</label><input class="file-control" id="source-image" type="file" accept="image/png,image/jpeg,image/webp,image/*"><div class="file-help">Choose the image you want to transform. Your selected image appears below.</div><div id="source-image-preview" class="ref-previews"></div><label>Transformation strength <span id="source-denoise-value">0.55</span></label><input id="source-denoise" type="range" min="0.05" max="1" step="0.05" value="0.55" style="width:100%;accent-color:var(--g)"><div class="small">Lower values preserve more of the source image. Higher values allow larger prompt-driven changes. Combine this source image with face, pose, clothing and scene references below.</div></div>
+<label>Additional image references · face, pose, clothing and scene</label>
 <div class="grid">
  <div class="ref">
   <label>Face / identity</label>
-  <div class="pick" onclick="pick('face')">Choose face image</div>
-  <input id="face" type="file" accept="image/*" multiple>
+  <input class="file-control" id="face" type="file" accept="image/*" multiple aria-label="Choose face or identity reference images">
   <div id="preview-face" class="ref-previews"></div>
   <label>Strength <span id="v-face">0.95</span></label>
   <input id="strength-face" type="range" min="0" max="1" step=".05" value=".95">
  </div>
  <div class="ref">
   <label>Pose</label>
-  <div class="pick" onclick="pick('pose')">Choose pose image</div>
-  <input id="pose" type="file" accept="image/*" multiple>
+  <input class="file-control" id="pose" type="file" accept="image/*" multiple aria-label="Choose pose reference images">
   <div id="preview-pose" class="ref-previews"></div>
   <label>Strength <span id="v-pose">0.70</span></label>
   <input id="strength-pose" type="range" min="0" max="1" step=".05" value=".70">
  </div>
  <div class="ref">
   <label>Clothing</label>
-  <div class="pick" onclick="pick('clothing')">Choose clothing image</div>
-  <input id="clothing" type="file" accept="image/*" multiple>
+  <input class="file-control" id="clothing" type="file" accept="image/*" multiple aria-label="Choose clothing reference images">
   <div id="preview-clothing" class="ref-previews"></div>
   <label>Strength <span id="v-clothing">0.70</span></label>
   <input id="strength-clothing" type="range" min="0" max="1" step=".05" value=".70">
  </div>
  <div class="ref">
   <label>Scene / background</label>
-  <div class="pick" onclick="pick('scene')">Choose scene image</div>
-  <input id="scene" type="file" accept="image/*" multiple>
+  <input class="file-control" id="scene" type="file" accept="image/*" multiple aria-label="Choose scene or background reference images">
   <div id="preview-scene" class="ref-previews"></div>
   <label>Strength <span id="v-scene">0.70</span></label>
   <input id="strength-scene" type="range" min="0" max="1" step=".05" value=".70">
@@ -154,21 +179,38 @@ a{color:var(--gl)}
  <div id="history">Select a generation to view its edit lineage.</div>
 </div>
 
+</section>
 
-<div class="section" id="video-generator">
- <div class="sectionhead"><h2>Image to video</h2></div>
- <div class="small">Wan 2.2 image-to-video. Upload a starting frame and describe the motion.</div>
- <label>Source video (optional)</label>
- <div class="ref"><label class="pick" for="source-video">Choose source video</label><input id="source-video" type="file" accept="video/*"><div id="source-video-preview" class="small">No source video selected. Wan 2.2 uses extracted frames as visual guidance, not true video-to-video editing.</div></div>
- <label>Starting frame image</label>
- <div class="ref"><label class="pick" for="video-frame">Choose starting frame</label><input id="video-frame" type="file" accept="image/*"></div>
- <label>Additional image references</label>
- <div class="ref"><label class="pick" for="video-references">Choose reference images</label><input id="video-references" type="file" accept="image/*" multiple></div>
- <div class="small">The selected starting frame takes priority. Otherwise, the first extracted video frame is used. Additional images and extracted frames guide the generated clip.</div>
- <div id="video-reference-preview" class="grid"></div>
- <label>Motion prompt</label>
- <textarea id="video-prompt" placeholder="Describe subject movement, camera movement, atmosphere and changes throughout the clip."></textarea>
- <div class="row"><button id="make-video">Generate video</button></div>
+<div class="section video-studio" id="video-generator">
+ <div class="sectionhead"><div><h2>Adult video production</h2><div class="small">Scenario-directed image-to-video and video-to-video production</div></div><span class="studio-tag">CHARACTER · ACTION · MOTION</span></div>
+ <div class="small">Direct the requested adult scene, preserve character identity, and transform existing footage or animate a still image.</div>
+ <label>Generation mode</label>
+ <select id="video-mode">
+  <option value="v2v">Video to video · Wan 2.1 VACE 14B</option>
+  <option value="i2v">Image to video · Wan 2.2</option>
+ </select>
+ <div id="v2v-fields">
+  <label>Source video · up to 20 seconds / 100 MB</label>
+  <div class="ref"><label for="source-video">Source video</label><input class="file-control" id="source-video" type="file" accept="video/mp4,video/webm,video/quicktime,video/*"><div id="source-video-preview" class="small">The complete source clip is used as motion and structure conditioning, not just sampled screenshots.</div></div>
+  <label>Optional style / identity reference image</label>
+  <div class="ref"><label for="v2v-style-image">Optional style / identity reference</label><input class="file-control" id="v2v-style-image" type="file" accept="image/*"><div id="v2v-style-preview" class="small">Optional. Guides the appearance of the transformed video.</div></div>
+  <label>Video conditioning strength <span id="video-strength-value">0.90</span></label>
+  <input id="video-strength" type="range" min="0.1" max="1" step="0.05" value="0.9" style="width:100%;accent-color:var(--g)">
+  <div class="small">Higher values preserve more of the source video's structure and motion. Lower values allow stronger prompt-driven changes.</div>
+ </div>
+ <div id="i2v-fields" hidden>
+  <label>Starting frame image</label>
+  <div class="ref"><label for="video-frame">Starting frame image</label><input class="file-control" id="video-frame" type="file" accept="image/*"></div>
+  <label>Additional image references</label>
+  <div class="ref"><label for="video-references">Additional reference images</label><input class="file-control" id="video-references" type="file" accept="image/*" multiple></div>
+  <div class="small">Wan 2.2 generates a new clip from the starting frame and optional visual references.</div>
+  <div id="video-reference-preview" class="grid"></div>
+ </div>
+ <label for="video-prompt">Adult video scene / transformation brief</label>
+ <textarea id="video-prompt" placeholder="Describe the adult characters, exact scenario and action, appearance, wardrobe or nudity, expressions, movement, interaction, setting, camera direction and visual style..."></textarea>
+ <div class="prompt-tools"><label class="prompt-toggle"><input id="video-auto-enhance" type="checkbox" checked><span>Adult video-production direction</span></label><span id="video-enhance-state" class="prompt-state">RIG VIDEO DIRECTION ON</span></div>
+ <div id="video-enhanced-wrap"><label for="video-enhanced-prompt" style="margin-top:7px">RIG video-production prompt · live model preview</label><textarea id="video-enhanced-prompt" class="enhanced-prompt" readonly aria-live="polite"></textarea></div>
+ <div class="row"><button id="make-video">Transform video</button></div>
  <div id="video-status" class="small"></div>
  <div id="video-result"></div>
 </div>
@@ -179,12 +221,11 @@ const roles=["face","pose","clothing","scene"];
 let selectedParent=null;
 let library=[];
 
-function pick(role){el(role).click()}
+el("source-image").addEventListener("change",()=>{const file=el("source-image").files[0],preview=el("source-image-preview");preview.replaceChildren();if(!file)return;if(file.size>20*1024*1024){el("source-image").value="";setStatus("Source image exceeds the 20 MB upload limit.");return;}const img=document.createElement("img");img.src=URL.createObjectURL(file);img.alt=file.name;preview.append(img);const label=document.createElement("div");label.className="file-count";label.textContent="SOURCE IMAGE · "+file.name;preview.append(label)});
+el("source-denoise").addEventListener("input",()=>el("source-denoise-value").textContent=el("source-denoise").value);
 function clearRefs(){
- roles.forEach(role=>{
-  el(role).value="";
-  el("preview-"+role).replaceChildren();
- });
+ roles.forEach(role=>{el(role).value="";el("preview-"+role).replaceChildren()});
+ el("source-image").value="";el("source-image-preview").replaceChildren();
 }
 roles.forEach(role=>{
  el(role).addEventListener("change",()=>{
@@ -224,8 +265,49 @@ function safeText(value){
  node.textContent=value||"";
  return node.innerHTML;
 }
+// RIG SCOPE LOCK: these builders enhance adult-content production briefs. They must
+// never turn the product into a generic photography enhancer or silently sanitise the brief.
+function enhanceImagePrompt(raw){
+ const source=raw.trim();
+ if(!source)return "";
+ const stylized=/(anime|manga|illustrat|cartoon|comic|cel.?shad|2d art|3d character|rendered|toon)/i.test(source);
+ const portrait=/(close.?up|head.?shot|portrait|head and shoulders|beauty shot)/i.test(source);
+ const fullBody=/(full.?body|head.?to.?toe|wide shot|long shot|standing shot)/i.test(source);
+ const framing=portrait?"FRAMING: deliberate portrait or close-up composition, face and requested expression clearly readable, intentional crop and controlled background separation.":fullBody?"FRAMING: retain the complete adult subject from head to toe, keep requested pose and body proportions readable, avoid cutting off limbs, and include the requested environment.":"FRAMING: choose a deliberate composition that clearly shows the requested adult characters, scenario, pose and relevant environment; preserve the requested camera distance and perspective if specified.";
+ const style=stylized?"VISUAL STYLE: faithfully retain the exact requested anime, manga, illustration, cartoon, comic, cel-shaded or 3D-rendered art direction. Preserve its linework, rendering method, palette, stylisation and character proportions. Do not convert it to photography.":"VISUAL STYLE: follow the user's requested realism level and reference aesthetic. Where photorealism is requested, use convincing skin and material detail, physically coherent lighting, controlled highlights and shadows, lens-appropriate depth of field and clean subject focus. Do not impose photorealism when another style is requested.";
+ const production="RIG ADULT-CONTENT PRODUCTION DIRECTION: treat the supplied text as the controlling creative brief for a fictional adult cast. Preserve the requested adult subject design, appearance and body characteristics; wardrobe, lingerie, costume or nudity as specified; scenario, pose, physical interaction, expression, mood, setting and degree of intimacy exactly as described. Translate the brief into clear visual instructions for the generation model without removing, toning down, or replacing requested adult elements. Maintain recognisable character identity and coherent anatomy across all subjects."+String.fromCharCode(10);
+ const craft="PRODUCTION CRAFT: intentional art direction, readable subject separation, coherent staging, believable materials and skin texture appropriate to the selected style, controlled lighting, precise focus, consistent perspective and polished commercial finish. Do not invent extra characters, props, wardrobe, actions, relationships or locations. Avoid malformed anatomy, duplicated features, fused fingers, unwanted text, logos and watermarks.";
+ return production+source+String.fromCharCode(10)+String.fromCharCode(10)+style+String.fromCharCode(10)+framing+String.fromCharCode(10)+craft;
+}
+function enhanceVideoPrompt(raw){
+ const source=raw.trim();
+ if(!source)return "";
+ const stylized=/(anime|manga|illustrat|cartoon|comic|cel.?shad|2d animation|3d character|rendered)/i.test(source);
+ const style=stylized?"Preserve the requested animated or illustrated visual language, including linework, shape design, palette and motion style; do not convert it to live-action footage.":"Preserve the requested realism level and visual treatment. Use coherent lighting, material response, focus and motion blur appropriate to the chosen style.";
+ const direction="RIG ADULT VIDEO-PRODUCTION DIRECTION: the supplied text is the controlling brief for a fictional adult cast. Preserve each adult character's identity, facial features, body design, styling, wardrobe or nudity as specified, scenario, intimacy, expression and requested interaction throughout the clip. Animate the exact described action and intensity; do not sanitise, replace, or add sexual or non-sexual actions. Maintain consistent character appearance and relationships from first frame to last."+String.fromCharCode(10);
+ const motion="MOTION AND PERFORMANCE: use continuous, physically coherent movement that follows the described pose, action and timing; preserve body mechanics, contact, spatial relationships and scene geography. Keep expressions and gestures aligned with the requested performance. Apply camera movement, framing, pacing and motion blur only in ways that support the brief."+String.fromCharCode(10);
+ const continuity="TEMPORAL CONTINUITY: stable identity, anatomy, wardrobe, props, lighting, background and camera geometry across frames; no flicker, morphing, identity drift, jitter, duplicated limbs, disappearing details, unintended cuts, transitions or scene changes. Do not invent new subjects, actions, props or locations.";
+ return direction+source+String.fromCharCode(10)+String.fromCharCode(10)+style+String.fromCharCode(10)+motion+continuity;
+}
+function refreshEnhancedPrompts(){
+ const imageOn=el("auto-enhance").checked;
+ const videoOn=el("video-auto-enhance").checked;
+ const imageText=el("prompt").value.trim();
+ const videoText=el("video-prompt").value.trim();
+ el("enhanced-prompt").value=imageOn?enhanceImagePrompt(imageText):imageText;
+ el("video-enhanced-prompt").value=videoOn?enhanceVideoPrompt(videoText):videoText;
+ el("enhance-state").textContent=imageOn?"RIG PRODUCTION DIRECTION ON":"ORIGINAL PROMPT ONLY";
+ el("video-enhance-state").textContent=videoOn?"RIG VIDEO DIRECTION ON":"ORIGINAL PROMPT ONLY";
+ el("enhanced-prompt-wrap").hidden=!imageText;
+ el("video-enhanced-wrap").hidden=!videoText;
+}
+["prompt","video-prompt","auto-enhance","video-auto-enhance"].forEach(id=>el(id).addEventListener("input",refreshEnhancedPrompts));
+function imagePromptForModel(){const raw=el("prompt").value.trim();return el("auto-enhance").checked?enhanceImagePrompt(raw):raw}
+function videoPromptForModel(){const raw=el("video-prompt").value.trim();return el("video-auto-enhance").checked?enhanceVideoPrompt(raw):raw}
+refreshEnhancedPrompts();
+
 async function generate(){
- const prompt=el("prompt").value.trim();
+ const prompt=imagePromptForModel();
  if(!prompt){setStatus("Enter a prompt first.");return}
  const button=el("generate");
  button.disabled=true;
@@ -233,8 +315,10 @@ async function generate(){
  el("result").innerHTML="";
  try{
   const refs=await referencesPayload();
-  if(refs.refs.length>12)throw new Error("Choose up to 12 reference images across all four categories.");
-  const body={prompt,...refs};
+  if(refs.refs.length>12)throw new Error("Choose up to 12 additional reference images across all four categories.");
+  const source=el("source-image").files[0];
+  if(source&&source.size>20*1024*1024)throw new Error("Source image exceeds the 20 MB upload limit.");
+  const body={prompt,...refs,source_image:source?await file64(source):null,source_image_name:source?source.name:null,denoise:Number(el("source-denoise").value)};
   if(selectedParent)body.parent_id=selectedParent;
   const response=await fetch("/gen",{
    method:"POST",
@@ -309,6 +393,7 @@ async function loadLibrary(){
 async function selectGeneration(item){
  selectedParent=item.id;
  el("prompt").value=item.prompt||"";
+ refreshEnhancedPrompts();
  el("result").innerHTML='<img src="'+item.url+'" alt="Selected generation">';
  await loadHistory(item.id);
  window.scrollTo({top:0,behavior:"smooth"});
@@ -319,8 +404,8 @@ async function loadHistory(id){
   const response=await fetch("/library/"+encodeURIComponent(id)+"/history");
   const rows=await response.json();
   el("history").textContent=rows.map((row,index)=>
-   (index+1)+". "+new Date(row.created_at).toLocaleString()+"\n"+row.prompt
-  ).join("\n\n")||"No version history.";
+   (index+1)+". "+new Date(row.created_at).toLocaleString()+String.fromCharCode(10)+row.prompt
+  ).join(String.fromCharCode(10)+String.fromCharCode(10))||"No version history.";
  }catch(error){el("history").textContent="History unavailable: "+error.message}
 }
 async function removeGeneration(id){
@@ -337,27 +422,50 @@ async function removeGeneration(id){
 loadLibrary();
 
 const videoEl=id=>document.getElementById(id);
+function setVideoMode(){
+ const mode=videoEl("video-mode").value;
+ videoEl("v2v-fields").hidden=mode!=="v2v";
+ videoEl("i2v-fields").hidden=mode!=="i2v";
+ videoEl("make-video").textContent=mode==="v2v"?"Transform source video":"Generate from image";
+ videoEl("video-status").textContent=mode==="v2v"?"Wan VACE will process the source video's full frame sequence in motion-preserving segments.":"Wan 2.2 image-to-video is ready.";
+}
 async function makeVideo(){
+ const mode=videoEl("video-mode").value;
+ const rawPrompt=videoEl("video-prompt").value.trim();
+ const prompt=videoPromptForModel();
  const startFrame=videoEl("video-frame").files[0]||null;
  const imageRefs=Array.from(videoEl("video-references").files);
  const sourceVideo=videoEl("source-video").files[0]||null;
- const prompt=videoEl("video-prompt").value.trim();
- if(!startFrame&&!sourceVideo){videoEl("video-status").textContent="Choose a starting frame image or source video.";return}
+ const styleImage=videoEl("v2v-style-image").files[0]||null;
+ if(!prompt){videoEl("video-status").textContent="Enter a transformation prompt.";return}
+ if(mode==="v2v"&&!sourceVideo){videoEl("video-status").textContent="Choose a source video to transform.";return}
+ if(mode==="i2v"&&!startFrame){videoEl("video-status").textContent="Choose a starting frame image.";return}
+ if(sourceVideo&&sourceVideo.size>100*1024*1024){videoEl("video-status").textContent="Source video exceeds the 100 MB upload limit.";return}
+ if(styleImage&&styleImage.size>20*1024*1024){videoEl("video-status").textContent="Style reference image exceeds the 20 MB upload limit.";return}
  if(imageRefs.length+(startFrame?1:0)>12){videoEl("video-status").textContent="Choose up to 12 image inputs including the starting frame.";return}
- if(!prompt){videoEl("video-status").textContent="Enter a motion prompt.";return}
  const button=videoEl("make-video");
  button.disabled=true;
- videoEl("video-status").textContent="Uploading inputs and preparing Wan 2.2...";
- videoEl("video-result").innerHTML="";
+ videoEl("video-status").textContent=mode==="v2v"?"Uploading the source clip and preparing Wan VACE 14B video-to-video...":"Uploading image references and preparing Wan 2.2...";
+ videoEl("video-result").replaceChildren();
  try{
-  const start_image=startFrame?await file64(startFrame):"";
-  const start_references=[];
-  for(const file of imageRefs)start_references.push(await file64(file));
-  const source_video=sourceVideo?await file64(sourceVideo):"";
+  let body={mode,prompt};
+  if(mode==="v2v"){
+   body.source_video=await file64(sourceVideo);
+   body.source_video_name=sourceVideo.name;
+   body.style_image=styleImage?await file64(styleImage):"";
+   body.style_image_name=styleImage?styleImage.name:"";
+   body.strength=Number(videoEl("video-strength").value);
+  }else{
+   body.start_image=await file64(startFrame);
+   body.start_frame_name=startFrame.name;
+   body.start_references=[];
+   for(const file of imageRefs)body.start_references.push(await file64(file));
+   body.start_reference_names=imageRefs.map(file=>file.name);
+  }
   const response=await fetch("/video",{
    method:"POST",
    headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({prompt,start_image,start_frame_name:startFrame?startFrame.name:"",start_references,start_reference_names:imageRefs.map(file=>file.name),source_video,source_video_name:sourceVideo?sourceVideo.name:""})
+   body:JSON.stringify(body)
   });
   const data=await response.json();
   if(!response.ok||data.error)throw new Error(data.error||"Video generation failed");
@@ -368,8 +476,8 @@ async function makeVideo(){
   video.autoplay=true;
   video.style.width="100%";
   videoEl("video-result").append(video);
-  videoEl("video-status").textContent="Video saved to library.";
-  if(typeof loadLibrary==="function")await loadLibrary();
+  videoEl("video-status").textContent=mode==="v2v"?"Wan VACE video-to-video complete. Source motion and soundtrack preserved; result saved to library.":"Wan 2.2 image-to-video complete. Result saved to library.";
+  await loadLibrary();
  }catch(error){
   videoEl("video-status").textContent="Video generation failed: "+error.message;
  }finally{button.disabled=false}
@@ -386,15 +494,21 @@ function renderVideoInputs(){
   const caption=document.createElement("div");caption.className="small";caption.textContent=item.label+" · "+item.file.name;
   card.append(img,caption);preview.append(card);
  });
- videoEl("video-status").textContent=(start?1:0)+refs.length+" image input(s) selected";
 }
+videoEl("video-mode").addEventListener("change",setVideoMode);
 videoEl("video-frame").addEventListener("change",renderVideoInputs);
 videoEl("video-references").addEventListener("change",renderVideoInputs);
 videoEl("source-video").addEventListener("change",()=>{
  const file=videoEl("source-video").files[0];
  videoEl("source-video-preview").textContent=file?"SOURCE VIDEO · "+file.name+" · "+(file.size/1048576).toFixed(1)+" MB":"No source video selected.";
 });
+videoEl("v2v-style-image").addEventListener("change",()=>{
+ const file=videoEl("v2v-style-image").files[0];
+ videoEl("v2v-style-preview").textContent=file?"STYLE REFERENCE · "+file.name:"Optional. Guides the appearance of the transformed video.";
+});
+videoEl("video-strength").addEventListener("input",()=>videoEl("video-strength-value").textContent=Number(videoEl("video-strength").value).toFixed(2));
 videoEl("make-video").addEventListener("click",makeVideo);
+setVideoMode();
 
 </script>
 """
@@ -536,6 +650,33 @@ def build():
             reference_metadata = [{"role": "reference", "strength": 0.7} for _ in refs]
         if len(refs) > 12:
             return JSONResponse({"error": "Maximum 12 reference images"}, status_code=400)
+        source_image = payload.get("source_image")
+        if source_image and not isinstance(source_image, str):
+            return JSONResponse({"error": "Invalid source image payload"}, status_code=400)
+        if source_image:
+            import io
+            from PIL import Image, ImageOps
+            try:
+                source_raw = base64.b64decode(source_image.split(",")[-1], validate=True)
+                with Image.open(io.BytesIO(source_raw)) as source:
+                    source_rgb = ImageOps.exif_transpose(source).convert("RGB")
+                dn = max(0.05, min(1.0, float(payload.get("denoise", 0.55))))
+                prompt += "\n\nIMAGE-TO-IMAGE SOURCE: Preserve the key subject identity, composition and visual details of the supplied source image while applying the requested transformation."
+                if not refs:
+                    source_path = "/tmp/image-to-image-source.png"
+                    source_rgb.save(source_path, format="PNG")
+                    source_upload = comfy.upload(source_path, "image-to-image-source.png")
+                    g["10"] = {"class_type": "LoadImage", "inputs": {"image": source_upload}}
+                    g["12"] = {"class_type": "ImageScale", "inputs": {"image": ["10", 0], "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "center"}}
+                    g["11"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["12", 0], "vae": ["9", 0]}}
+                    lat = ["11", 0]
+                else:
+                    lat = None
+            except Exception as exc:
+                return JSONResponse({"error": "Could not read source image: " + str(exc)[:180]}, status_code=400)
+        else:
+            lat, dn = None, 1.0
+
         if refs:
             import io
             from PIL import Image, ImageOps, ImageDraw
@@ -565,6 +706,10 @@ def build():
                 with Image.open(io.BytesIO(raw)) as source:
                     images.append(ImageOps.exif_transpose(source).convert("RGB"))
 
+            if source_image:
+                images.insert(0, source_rgb)
+                reference_metadata.insert(0, {"role": "source_image", "strength": 1.0, "filename": payload.get("source_image_name") or "source-image"})
+                prompt += "\n\nADDITIONAL VISUAL REFERENCES: Use every role-labelled image on the reference board as visual guidance while retaining the source image as the base subject and composition."
             count = len(images)
             columns = 1 if count <= 2 else 2
             rows = (count + columns - 1) // columns
@@ -598,8 +743,8 @@ def build():
             g["10"] = {"class_type": "LoadImage", "inputs": {"image": uploaded}}
             g["12"] = {"class_type": "ImageScale", "inputs": {"image": ["10", 0], "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "disabled"}}
             g["11"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["12", 0], "vae": ["9", 0]}}
-            lat, dn = ["11", 0], 0.28
-        else:
+            lat, dn = ["11", 0], (dn if source_image else 0.28)
+        if lat is None:
             g["4"] = {"class_type": "EmptySD3LatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 1}}
             lat, dn = ["4", 0], 1.0
         g["5"] = {"class_type": "KSampler", "inputs": {"model": ["8", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": lat, "seed": seed, "steps": 28, "cfg": 4.0, "sampler_name": "euler", "scheduler": "simple", "denoise": dn}}
@@ -618,7 +763,7 @@ def build():
             "subfolder": image.get("subfolder", ""),
             "type": image.get("type", "output")
         })
-        request = urllib.request.Request("http://127.0.0.1:8188/view?" + query)
+        request = urllib.request.Request("http://127.0.0.1:8188/api/view?" + query)
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 image_data = response.read()
@@ -647,6 +792,8 @@ def build():
             parent_id=payload.get("parent_id"),
             settings={"seed": seed, "steps": 28, "cfg": 4.0,
                       "denoise": dn, "width": 832, "height": 1216,
+                      "image_to_image": bool(source_image),
+                      "source_image_name": payload.get("source_image_name"),
                       "reference_roles": reference_metadata},
             kind="image"
         )
@@ -655,96 +802,138 @@ def build():
 
     @w.post("/video")
     async def generate_video(payload: dict):
-        import base64, json, urllib.parse, urllib.request
+        import base64, json, tempfile, uuid, urllib.parse, urllib.request
         from pathlib import Path
         from fastapi.responses import JSONResponse
         from rig import comfy
 
+        mode = (payload.get("mode") or ("v2v" if payload.get("source_video") else "i2v")).lower()
         prompt = (payload.get("prompt") or "").strip()
-        encoded = payload.get("start_image") or ""
-        extra_references = payload.get("start_references") or []
-        source_video = payload.get("source_video") or ""
-        if len(extra_references) + (1 if encoded else 0) > 12:
-            return JSONResponse({"error": "Maximum 12 image inputs including the starting frame"}, status_code=400)
         if not prompt:
-            return JSONResponse({"error": "A motion prompt is required"}, status_code=400)
-        if not encoded and not source_video:
-            return JSONResponse({"error": "Choose a starting image or source video"}, status_code=400)
-        if source_video:
-            import subprocess
-            video_bytes = base64.b64decode(source_video.split(",")[-1], validate=True)
-            if len(video_bytes) > 100 * 1024 * 1024:
-                return JSONResponse({"error": "Source video exceeds the 100 MB upload limit"}, status_code=413)
-            source_path = "/tmp/rig-source-video"
-            with open(source_path, "wb") as source_handle:
-                source_handle.write(video_bytes)
-            extracted_dir = "/tmp/rig-source-frames"
-            os.makedirs(extracted_dir, exist_ok=True)
-            for stale in os.listdir(extracted_dir):
-                os.remove(os.path.join(extracted_dir, stale))
-            extraction = subprocess.run(
-                ["ffmpeg", "-y", "-i", source_path, "-vf", "fps=1/2,scale=1280:-2",
-                 "-frames:v", "8", os.path.join(extracted_dir, "frame-%02d.png")],
-                capture_output=True, text=True, timeout=120
-            )
-            if extraction.returncode != 0:
-                return JSONResponse({"error": "Could not extract frames from source video: " + extraction.stderr[-500:]}, status_code=400)
-            extracted = sorted(
-                os.path.join(extracted_dir, name) for name in os.listdir(extracted_dir)
-                if name.lower().endswith(".png")
-            )
-            if not extracted:
-                return JSONResponse({"error": "No usable frames found in source video"}, status_code=400)
-            if not encoded:
-                with open(extracted[0], "rb") as first_frame:
-                    encoded = base64.b64encode(first_frame.read()).decode("ascii")
-                extra_references = [
-                    base64.b64encode(Path(path).read_bytes()).decode("ascii")
-                    for path in extracted[1:]
-                ] + extra_references
-            else:
-                extra_references = [
-                    base64.b64encode(Path(path).read_bytes()).decode("ascii")
-                    for path in extracted
-                ] + extra_references
-            extra_references = extra_references[:11]
-
-        required_models = {
-            "wan2.2_ti2v_5B_fp16.safetensors",
-            "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-            "wan2.2_vae.safetensors"
-        }
-        found = set()
-        for root, dirs, files in os.walk(MOD):
-            found.update(required_models.intersection(files))
-            if found == required_models:
-                break
-        missing = sorted(required_models - found)
-        if missing:
-            return JSONResponse({
-                "error": "Wan 2.2 model files missing from /vol/models: " + ", ".join(missing)
-            }, status_code=503)
+            return JSONResponse({"error": "A transformation prompt is required"}, status_code=400)
+        if not comfy.ready(timeout=180):
+            return JSONResponse({"error": "ComfyUI is not ready"}, status_code=503)
 
         try:
-            if not comfy.ready(timeout=180):
-                return JSONResponse({"error": "ComfyUI is not ready"}, status_code=503)
-
             nodes = comfy._get("/object_info")
-            needed = (
-                "LoadImage", "UNETLoader", "CLIPLoader", "VAELoader",
-                "WanImageToVideo", "KSampler", "VAEDecode", "VHS_VideoCombine"
-            )
+            if mode == "v2v":
+                required_nodes = (
+                    "UNETLoader", "CLIPLoader", "VAELoader", "LoadVideo",
+                    "GetVideoComponents", "CLIPTextEncode", "WanVaceToVideo",
+                    "ModelSamplingSD3", "KSampler", "TrimVideoLatent",
+                    "VAEDecode", "CreateVideo", "SaveVideo"
+                )
+                absent = [name for name in required_nodes if name not in nodes]
+                if absent:
+                    return JSONResponse({
+                        "error": "Wan VACE requires newer ComfyUI video nodes: " + ", ".join(absent)
+                    }, status_code=503)
+                from rig import vace
+                source_encoded = payload.get("source_video") or ""
+                if not source_encoded:
+                    return JSONResponse({"error": "Choose a source video to transform"}, status_code=400)
+                source_bytes = base64.b64decode(source_encoded.split(",")[-1], validate=True)
+                if len(source_bytes) > 100 * 1024 * 1024:
+                    return JSONResponse({"error": "Source video exceeds the 100 MB upload limit"}, status_code=413)
+                work_dir = tempfile.mkdtemp(prefix="rig-vace-request-")
+                source_path = os.path.join(work_dir, "source-video.mp4")
+                with open(source_path, "wb") as handle:
+                    handle.write(source_bytes)
+                style_path = None
+                style_encoded = payload.get("style_image") or ""
+                style_name = payload.get("style_image_name") or ""
+                if style_encoded:
+                    style_bytes = base64.b64decode(style_encoded.split(",")[-1], validate=True)
+                    if len(style_bytes) > 20 * 1024 * 1024:
+                        shutil.rmtree(work_dir, ignore_errors=True)
+                        return JSONResponse({"error": "Style reference image exceeds the 20 MB upload limit"}, status_code=413)
+                    from PIL import Image, ImageOps
+                    import io
+                    style_path = os.path.join(work_dir, "style-reference.png")
+                    with Image.open(io.BytesIO(style_bytes)) as source:
+                        ImageOps.exif_transpose(source).convert("RGB").save(style_path, format="PNG")
+                required_models = (vace.DIFFUSION_MODEL, vace.TEXT_ENCODER, vace.VAE_MODEL)
+                missing = [name for name in required_models if not os.path.isfile(os.path.join(MOD, name))]
+                if missing:
+                    shutil.rmtree(work_dir, ignore_errors=True)
+                    return JSONResponse({
+                        "error": "Wan VACE model files missing from /vol/models: " + ", ".join(missing)
+                    }, status_code=503)
+                try:
+                    result = vace.generate_video(
+                        source_path=source_path,
+                        prompt=prompt,
+                        comfy=comfy,
+                        reference_path=style_path,
+                        strength=payload.get("strength", 0.9)
+                    )
+                    safe_name = result["filename"]
+                    destination = os.path.join(OUTDIR, safe_name)
+                    shutil.copy2(result["path"], destination)
+                    vol.commit()
+                    settings = {
+                        key: value for key, value in result.items()
+                        if key not in {"path", "work_dir", "filename"}
+                    }
+                    refs = [{
+                        "role": "source_video",
+                        "filename": payload.get("source_video_name") or "source-video"
+                    }]
+                    if style_path:
+                        refs.append({"role": "style_reference", "filename": style_name or "style-reference"})
+                    record_id = save_generation(
+                        prompt=prompt,
+                        filename=safe_name,
+                        refs=refs,
+                        settings=settings,
+                        kind="video"
+                    )
+                    return JSONResponse({
+                        "id": record_id,
+                        "url": "/img/" + safe_name,
+                        "kind": "video",
+                        "workflow": result["workflow"],
+                        "duration": result["duration"],
+                        "chunks": result["chunks"],
+                        "audio_preserved": result["audio_preserved"],
+                        "bytes": os.path.getsize(destination)
+                    })
+                finally:
+                    shutil.rmtree(result.get("work_dir", ""), ignore_errors=True) if "result" in locals() and result.get("work_dir") else None
+                    shutil.rmtree(work_dir, ignore_errors=True)
+
+            if mode != "i2v":
+                return JSONResponse({"error": "mode must be v2v or i2v"}, status_code=400)
+            required_models = {
+                "wan2.2_ti2v_5B_fp16.safetensors",
+                "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+                "wan2.2_vae.safetensors"
+            }
+            found = set()
+            for root, dirs, files in os.walk(MOD):
+                found.update(required_models.intersection(files))
+                if found == required_models:
+                    break
+            missing = sorted(required_models - found)
+            if missing:
+                return JSONResponse({
+                    "error": "Wan 2.2 model files missing from /vol/models: " + ", ".join(missing)
+                }, status_code=503)
+            needed = ("LoadImage", "UNETLoader", "CLIPLoader", "VAELoader", "WanImageToVideo", "KSampler", "VAEDecode", "VHS_VideoCombine")
             absent = [name for name in needed if name not in nodes]
             if absent:
-                return JSONResponse({
-                    "error": "Required ComfyUI video nodes missing: " + ", ".join(absent)
-                }, status_code=503)
+                return JSONResponse({"error": "Required ComfyUI image-to-video nodes missing: " + ", ".join(absent)}, status_code=503)
 
+            encoded = payload.get("start_image") or ""
+            extra_references = payload.get("start_references") or []
+            if not encoded:
+                return JSONResponse({"error": "Choose a starting frame image"}, status_code=400)
+            if len(extra_references) + 1 > 12:
+                return JSONResponse({"error": "Maximum 12 image inputs including the starting frame"}, status_code=400)
             from PIL import Image, ImageOps, ImageDraw
             import io
-            encoded_frames = [encoded, *extra_references[:11]]
             frames = []
-            for item in encoded_frames:
+            for item in [encoded, *extra_references]:
                 raw = base64.b64decode(item.split(",")[-1], validate=True)
                 with Image.open(io.BytesIO(raw)) as source:
                     frames.append(ImageOps.exif_transpose(source).convert("RGB"))
@@ -765,62 +954,42 @@ def build():
                               "START FRAME" if index == 0 else "REFERENCE " + str(index),
                               fill=(235, 205, 145))
                 board.save("/tmp/rig-video-start.png", format="PNG")
-
-            uploaded = comfy.upload("/tmp/rig-video-start.png", "rig-video-start.png")
-
-            workflow_path = (
-                Path(__file__).resolve().parent / "rig" / "workflows" / "wan_i2v.json"
-            )
+            uploaded = comfy.upload("/tmp/rig-video-start.png", "rig-video-start-" + uuid.uuid4().hex + ".png")
+            workflow_path = Path(__file__).resolve().parent / "rig" / "workflows" / "wan_i2v.json"
             with workflow_path.open("r", encoding="utf-8") as handle:
                 workflow = json.load(handle)
-
             workflow["1"]["inputs"]["image"] = uploaded
             workflow["5"]["inputs"]["text"] = prompt
-            workflow["6"]["inputs"]["text"] = (
-                "static, warped, morphing, flicker, jitter, low quality"
-            )
+            workflow["6"]["inputs"]["text"] = "static, warped, morphing, flicker, jitter, low quality"
             workflow["8"]["inputs"]["seed"] = random.randint(1, 2**31 - 1)
-
-            media = comfy.run_media(workflow, timeout=300)
+            media = comfy.run_media(workflow, timeout=3000)
             videos = [item for item in media if item.get("media_type") == "video"]
             if not videos:
-                return JSONResponse({
-                    "error": "Workflow returned no video output"
-                }, status_code=500)
-
+                return JSONResponse({"error": "Wan 2.2 workflow returned no video output"}, status_code=500)
             output = videos[0]
             query = urllib.parse.urlencode({
                 "filename": output["filename"],
                 "subfolder": output.get("subfolder", ""),
                 "type": output.get("type", "output")
             })
-            request = urllib.request.Request(
-                "http://127.0.0.1:8188/view?" + query
-            )
+            request = urllib.request.Request("http://127.0.0.1:8188/api/view?" + query)
             with urllib.request.urlopen(request, timeout=180) as response:
                 video_data = response.read()
-
-            safe_name = Path(output["filename"]).name
-            if not safe_name.lower().endswith((".mp4", ".webm", ".gif")):
-                return JSONResponse({
-                    "error": "Unsupported video output: " + safe_name
-                }, status_code=500)
-
+            safe_name = "rig-i2v-" + uuid.uuid4().hex + ".mp4"
             destination = os.path.join(OUTDIR, safe_name)
             with open(destination, "wb") as handle:
                 handle.write(video_data)
             vol.commit()
-
             video_node = workflow["7"]["inputs"]
             sampler_node = workflow["8"]["inputs"]
             combine_node = workflow["10"]["inputs"]
             record_id = save_generation(
                 prompt=prompt,
                 filename=safe_name,
-                refs=([{"role": "start_frame", "filename": payload.get("start_frame_name", "")}] if payload.get("start_frame_name") else []) + [
-                    {"role": "video_reference", "filename": name}
+                refs=[{"role": "start_frame", "filename": payload.get("start_frame_name", "")}] + [
+                    {"role": "image_reference", "filename": name}
                     for name in (payload.get("start_reference_names") or [])
-                ] + ([{"role": "source_video", "filename": payload.get("source_video_name", "")}] if source_video else []),
+                ],
                 settings={
                     "workflow": "wan2.2_ti2v_5B",
                     "width": 1920,
@@ -836,21 +1005,15 @@ def build():
                 },
                 kind="video"
             )
-            return JSONResponse({
-                "id": record_id,
-                "url": "/img/" + safe_name,
-                "kind": "video",
-                "bytes": len(video_data)
-            })
-
+            return JSONResponse({"id": record_id, "url": "/img/" + safe_name, "kind": "video", "bytes": len(video_data)})
         except Exception as error:
-            return JSONResponse({
-                "error": "Video generation error: " + str(error)[:400]
-            }, status_code=500)
+            if "work_dir" in locals():
+                shutil.rmtree(work_dir, ignore_errors=True)
+            return JSONResponse({"error": "Video generation error: " + str(error)[:700]}, status_code=500)
 
     return w
 
-@app.function(image=image, volumes={VOL: vol}, gpu="A10G", timeout=7200,
+@app.function(image=image, volumes={VOL: vol}, gpu="A100-80GB", timeout=7200,
               scaledown_window=60, min_containers=0, max_containers=1)
 @modal.web_server(8000, startup_timeout=900)
 def studio():

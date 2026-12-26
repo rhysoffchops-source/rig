@@ -1,5 +1,6 @@
 import os
 import re
+import base64
 import json
 import uuid
 import shutil
@@ -11,6 +12,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import JSONResponse, FileResponse
 from pydantic import BaseModel, Field
+from rig.catalog import generate_catalog_thumbnails
+from rig.app import jobs
 
 router = APIRouter(tags=["Characters"])
 
@@ -170,9 +173,10 @@ def create_character(payload: CharacterCreate):
     (folder / "exports").mkdir()
     return write_character(data)
 
-@router.get("/health")
-def character_health():
-    return {"status": "online", "router": "characters", "storage": str(ROOT)}
+class CatalogSeed(BaseModel):
+    category: Optional[str] = None
+    indices: list[int] = Field(default_factory=lambda: [0, 1, 2])
+
 
 class AlbumCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -336,7 +340,118 @@ def get_library_album_item(album_id: str, filename: str):
         ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
         ".webp": "image/webp", ".mp4": "video/mp4", ".webm": "video/webm"
     }.get(suffix, "application/octet-stream")
-    return FileResponse(target, media_type=media_type, filename=target.name)
+    # Inline disposition is required for browsers to render album images as thumbnails.
+    return FileResponse(target, media_type=media_type)
+
+
+CATALOG_FILE = Path(__file__).resolve().parent / "definitions" / "catalog.json"
+THUMBNAIL_ROOT = ROOT / "_library" / "scenario-thumbnails"
+
+
+def read_catalog():
+    if not CATALOG_FILE.is_file():
+        raise HTTPException(500, "Character catalogue definitions are missing")
+    return json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
+
+
+@router.get("/catalog/definitions")
+def catalog_definitions():
+    return read_catalog()
+
+
+@router.get("/catalog/status")
+def catalog_status():
+    reload_character_storage()
+    catalog = read_catalog()
+    expected = [f"catalog-{category['id']}-{index + 1:02d}"
+                for category in catalog["categories"] for index in range(3)]
+    existing = sum(1 for cid in expected if (character_dir(cid) / "character.json").is_file())
+    thumbnails = sum(1 for category in catalog["categories"]
+                     for scenario in category["scenarios"]
+                     if (THUMBNAIL_ROOT / (scenario["id"] + ".png")).is_file())
+    return {"categories": len(catalog["categories"]), "scenario_definitions": catalog["scenario_count"],
+            "character_definitions": catalog["character_count"], "persistent_characters": existing,
+            "scenario_thumbnails": thumbnails}
+
+
+@router.post("/catalog/seed")
+def seed_catalog(payload: CatalogSeed):
+    reload_character_storage()
+    catalog = read_catalog()
+    if any(index not in (0, 1, 2) for index in payload.indices):
+        raise HTTPException(400, "indices must contain only 0, 1 or 2")
+    selected = [category for category in catalog["categories"]
+                if payload.category is None or category["name"].casefold() == payload.category.casefold()]
+    if payload.category and not selected:
+        raise HTTPException(404, "Catalogue category not found")
+    created = []
+    skipped = []
+    now = datetime.now(timezone.utc).isoformat()
+    for category in selected:
+        for index in payload.indices:
+            profile = category["characters"][index]
+            character_id = f"catalog-{category['id']}-{index + 1:02d}"
+            folder = character_dir(character_id)
+            target = folder / "character.json"
+            if target.is_file():
+                skipped.append(character_id)
+                continue
+            folder.joinpath("dataset").mkdir(parents=True, exist_ok=True)
+            folder.joinpath("exports").mkdir(exist_ok=True)
+            data = {
+                "id": character_id, "name": profile["name"], "style": profile["style"],
+                "category": category["name"], "description": profile["description"],
+                "age": profile["age"], "gender": profile["gender"],
+                "appearance": profile["appearance"], "personality": profile["personality"],
+                "backstory": profile["backstory"],
+                "trigger_token": "rig_" + category["id"] + "_" + str(index + 1),
+                "model": "lustify", "tags": profile["tags"], "scenarios": [],
+                "catalog_key": profile["key"], "build": profile["build"],
+                "hair": profile["hair"], "styling": profile["styling"],
+                "persona": profile["persona"], "created_at": now, "updated_at": now
+            }
+            for definition in category["scenarios"]:
+                scenario = dict(definition)
+                scenario["created_at"] = now
+                scenario["positive_prompt"] = prompt_for(data, scenario)
+                data["scenarios"].append(scenario)
+            temporary = target.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(target)
+            created.append(character_id)
+    if created and Path("/vol").is_dir():
+        commit_character_storage()
+    return {"created": created, "created_count": len(created), "skipped": skipped,
+            "skipped_count": len(skipped), "scenario_instances": len(created) * 3,
+            "category_count": len(selected)}
+
+
+@router.post("/catalog/thumbnails/generate")
+def start_catalog_thumbnails():
+    job_id = "thumb-" + uuid.uuid4().hex[:12]
+    jobs[job_id] = {"state": "queued", "kind": "catalog_thumbnails", "completed": 0, "total": 108}
+    generate_catalog_thumbnails.spawn(job_id)
+    return {"job": job_id, "state": "queued", "total": 108}
+
+
+@router.get("/catalog/thumbnails/status/{job_id}")
+def catalog_thumbnail_status(job_id: str):
+    record = jobs.get(safe_id(job_id))
+    if not record or record.get("kind") != "catalog_thumbnails":
+        raise HTTPException(404, "Thumbnail generation job not found")
+    return record
+
+
+@router.get("/catalog/thumbnails/{filename}")
+def catalog_thumbnail(filename: str):
+    safe_name = Path(filename).name
+    if safe_name != filename or not safe_name.endswith(".png"):
+        raise HTTPException(400, "Invalid thumbnail filename")
+    reload_character_storage()
+    target = (THUMBNAIL_ROOT / safe_name).resolve()
+    if THUMBNAIL_ROOT.resolve() not in target.parents or not target.is_file():
+        raise HTTPException(404, "Scenario thumbnail has not been generated")
+    return FileResponse(target, media_type="image/png")
 
 
 @router.get("/{character_id}")
@@ -549,6 +664,8 @@ class CharacterGeneration(BaseModel):
     seed: int = 1
     face_filename: Optional[str] = None
     swap_weight: float = 0.92
+    reference_images: list[str] = Field(default_factory=list)
+    reference_image_names: list[str] = Field(default_factory=list)
 
 
 @router.post("/{character_id}/identity")
@@ -645,7 +762,9 @@ def generate_character(character_id: str, payload: CharacterGeneration):
             scenario.get("lighting", ""),
             scenario.get("video_motion", "") if payload.kind == "video" else ""
         ]
-    scenario_parts.append(payload.prompt.strip())
+    extra_prompt = payload.prompt.strip()
+    if extra_prompt and not (scenario and extra_prompt == scenario.get("prompt")):
+        scenario_parts.append(extra_prompt)
     build_parts = [
         style.replace("_", " ") + " visual style",
         "Category: " + data.get("category", "General"),
@@ -687,6 +806,34 @@ def generate_character(character_id: str, payload: CharacterGeneration):
     card_path = folder / "generation-card.json"
     card_path.write_text(json.dumps(card, indent=2, ensure_ascii=False))
 
+    reference_paths = []
+    if len(payload.reference_images) > 12:
+        raise HTTPException(400, "Maximum 12 reference images")
+    if len(payload.reference_image_names) not in {0, len(payload.reference_images)}:
+        raise HTTPException(400, "Reference image names must match the uploaded image count")
+    reference_dir = folder / "references"
+    for index, encoded in enumerate(payload.reference_images):
+        try:
+            content = base64.b64decode(encoded.split(",")[-1], validate=True)
+        except Exception:
+            raise HTTPException(400, f"Reference image {index + 1} is not valid base64")
+        if not content or len(content) > 20 * 1024 * 1024:
+            raise HTTPException(413, f"Reference image {index + 1} is empty or exceeds 20 MB")
+        original = Path(payload.reference_image_names[index] if payload.reference_image_names else f"reference-{index + 1}.png").name
+        suffix = Path(original).suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise HTTPException(400, f"Unsupported reference image type: {suffix or 'unknown'}")
+        reference_dir.mkdir(parents=True, exist_ok=True)
+        destination = reference_dir / (f"reference-{index + 1}-" + uuid.uuid4().hex[:8] + suffix)
+        destination.write_bytes(content)
+        reference_paths.append(str(destination))
+    if scenario:
+        scenario_thumbnail = THUMBNAIL_ROOT / (scenario["id"] + ".png")
+        if scenario_thumbnail.is_file():
+            reference_paths.insert(0, str(scenario_thumbnail))
+    if len(reference_paths) > 12:
+        raise HTTPException(400, "Maximum 12 reference images including the selected scenario thumbnail")
+
     face = None
     if payload.face_filename:
         candidate = (folder / "dataset" / ("10_" + data["trigger_token"]) /
@@ -721,6 +868,7 @@ def generate_character(character_id: str, payload: CharacterGeneration):
         "h": height,
         "aspect_ratio": payload.aspect_ratio,
         "face": face,
+        "reference_images": reference_paths,
         "swap_weight": max(0.3, min(1.0, payload.swap_weight)),
         "detail": style in {"ultra_realistic", "cinematic_realism", "realistic", "photorealistic", "semi_realistic"}
     }

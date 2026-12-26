@@ -35,7 +35,7 @@ class Engine:
         return b
 
     @modal.method()
-    def still(self, job_id, base, prompt, neg, seed, w, h):
+    def still(self, job_id, base, prompt, neg, seed, w, h, reference_images=None):
         b = self._ckpt(base)
         g = wf.load("chroma" if base == "chroma" else "sdxl_txt2img")
         if base != "chroma":
@@ -44,6 +44,44 @@ class Engine:
         wf.sub(g, 3, text=neg)
         wf.sub(g, 4, width=w, height=h)
         wf.sub(g, 5, seed=seed, cfg=b["cfg"])
+        reference_images = reference_images or []
+        if reference_images:
+            from PIL import Image, ImageOps, ImageDraw
+            images = []
+            for path in reference_images[:12]:
+                with Image.open(path) as source:
+                    images.append(ImageOps.exif_transpose(source).convert("RGB"))
+            columns = 1 if len(images) <= 2 else 2
+            rows = (len(images) + columns - 1) // columns
+            board = Image.new("RGB", (832, 1216), (24, 24, 24))
+            draw = ImageDraw.Draw(board)
+            tile_w, tile_h = 832 // columns, 1216 // rows
+            for index, source in enumerate(images):
+                fitted = ImageOps.contain(source, (tile_w - 20, tile_h - 52))
+                x = (index % columns) * tile_w + (tile_w - fitted.width) // 2
+                y = (index // columns) * tile_h + 42 + (tile_h - 52 - fitted.height) // 2
+                board.paste(fitted, (x, y))
+                draw.text(((index % columns) * tile_w + 14, (index // columns) * tile_h + 14),
+                          f"REFERENCE {index + 1}", fill=(245, 220, 160))
+            board_path = "/tmp/rig-reference-board.png"
+            board.save(board_path, format="PNG")
+            uploaded = comfy.upload(board_path, "rig-reference-board.png")
+            g["100"] = {"class_type": "LoadImage", "inputs": {"image": uploaded}}
+            g["101"] = {"class_type": "ImageScale", "inputs": {"image": ["100", 0],
+                "upscale_method": "lanczos", "width": 832, "height": 1216, "crop": "disabled"}}
+            vae_reference = None
+            for node_id, node in g.items():
+                node_type = node.get("class_type")
+                if node_type == "CheckpointLoaderSimple":
+                    vae_reference = [node_id, 2]
+                    break
+                if node_type == "VAELoader":
+                    vae_reference = [node_id, 0]
+            if vae_reference is None:
+                raise RuntimeError("The selected workflow has no VAE output for reference conditioning")
+            g["102"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["101", 0], "vae": vae_reference}}
+            g["5"]["inputs"]["latent_image"] = ["102", 0]
+            g["5"]["inputs"]["denoise"] = 0.28
         files = comfy.run(g)
         stage(job_id, "still", {"files": files, "seed": seed})
         return files

@@ -110,3 +110,35 @@ def fetch_t5fp16():
     shutil.move(p, out)
     print("got", os.path.getsize(out))
     vol.commit()
+
+
+@app.function(image=IMG, volumes={"/vol": vol}, timeout=7200)
+def fetch_vace():
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    from huggingface_hub import hf_hub_download
+    files = [
+        ("Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+         "split_files/diffusion_models/wan2.1_vace_14B_fp16.safetensors",
+         "wan2.1_vace_14B_fp16.safetensors"),
+        ("Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+         "split_files/vae/wan_2.1_vae.safetensors",
+         "wan_2.1_vae.safetensors"),
+    ]
+    os.makedirs(MOD, exist_ok=True)
+    for repo, source, filename in files:
+        destination = os.path.join(MOD, filename)
+        if os.path.isfile(destination):
+            print("verified existing", filename, os.path.getsize(destination), flush=True)
+            continue
+        print("downloading", filename, flush=True)
+        downloaded = hf_hub_download(
+            repo_id=repo,
+            filename=source,
+            token=os.environ.get("HF_TOKEN"),
+            local_dir="/tmp/rig-vace-download"
+        )
+        shutil.copy2(downloaded, destination)
+        print("installed", filename, os.path.getsize(destination), flush=True)
+        vol.commit()
+    vol.commit()
+    print("VACE MODEL INSTALL COMPLETE", flush=True)

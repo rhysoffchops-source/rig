@@ -1,14 +1,15 @@
-import json, time, urllib.request
+import json, os, time, urllib.request
 BASE = "http://127.0.0.1:8188"
+API = BASE + "/api"
 
 def _post(path, payload):
-    req = urllib.request.Request(BASE + path, data=json.dumps(payload).encode(),
+    req = urllib.request.Request(API + path, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
 
 def _get(path):
-    with urllib.request.urlopen(BASE + path, timeout=60) as r:
+    with urllib.request.urlopen(API + path, timeout=60) as r:
         return json.load(r)
 
 def ready(timeout=180):
@@ -42,7 +43,7 @@ def upload(local, name):
     b = (b"--x\r\nContent-Disposition: form-data; name=\"image\"; filename=\""
          + name.encode() + b"\"\r\nContent-Type: image/png\r\n\r\n"
          + body + b"\r\n--x--\r\n")
-    req = urllib.request.Request(BASE + "/upload/image", data=b,
+    req = urllib.request.Request(API + "/upload/image", data=b,
         headers={"Content-Type": "multipart/form-data; boundary=x"})
     with urllib.request.urlopen(req, timeout=120) as r:
         return json.load(r)["name"]
@@ -59,14 +60,44 @@ def run_media(wf, timeout=2400):
             if entry.get("status", {}).get("status_str") == "error":
                 raise RuntimeError(json.dumps(entry.get("status"))[:1200])
             media = []
+            video_extensions = {".mp4", ".webm", ".mov", ".mkv", ".avi", ".gif"}
             for node_output in entry.get("outputs", {}).values():
-                for key in ("images", "gifs", "videos"):
+                animated = node_output.get("animated", [])
+                for index, item in enumerate(node_output.get("images", [])):
+                    descriptor = dict(item)
+                    suffix = os.path.splitext(descriptor.get("filename", ""))[1].lower()
+                    is_video = (index < len(animated) and bool(animated[index])) or suffix in video_extensions
+                    descriptor["media_type"] = "video" if is_video else "image"
+                    media.append(descriptor)
+                for key in ("gifs", "videos"):
                     for item in node_output.get(key, []):
                         descriptor = dict(item)
-                        descriptor["media_type"] = (
-                            "video" if key in ("gifs", "videos") else "image"
-                        )
+                        descriptor["media_type"] = "video"
                         media.append(descriptor)
             return media
         time.sleep(2)
     raise TimeoutError("ComfyUI video workflow timed out")
+
+
+def upload_file(local, name=None, content_type=None):
+    """Upload an image or video into ComfyUI's input directory."""
+    import mimetypes, os, uuid
+    filename = os.path.basename(name or local)
+    mime = content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    boundary = "rig" + uuid.uuid4().hex
+    body = open(local, "rb").read()
+    parts = [
+        b"--" + boundary.encode() + b"\r\nContent-Disposition: form-data; name=\"image\"; filename=\""
+        + filename.encode() + b"\"\r\nContent-Type: " + mime.encode() + b"\r\n\r\n"
+        + body + b"\r\n",
+        b"--" + boundary.encode() + b"\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n",
+        b"--" + boundary.encode() + b"\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n",
+        b"--" + boundary.encode() + b"--\r\n",
+    ]
+    req = urllib.request.Request(API + "/upload/image", data=b"".join(parts),
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
+    with urllib.request.urlopen(req, timeout=300) as response:
+        result = json.load(response)
+    if not result.get("name"):
+        raise RuntimeError("ComfyUI upload did not return a filename")
+    return result["name"]

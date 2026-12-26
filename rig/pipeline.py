@@ -30,7 +30,8 @@ def run_job(job_id, spec):
             p = (spec.get("prompt") or scenemod.prompt(c, b))[:1500]
             files = _retry(lambda: e.still.remote(
                 job_id, base, p, (spec.get("negative") or c["negative"]),
-                spec["seed"] + b["i"], spec["w"], spec["h"]))
+                spec["seed"] + b["i"], spec["w"], spec["h"],
+                spec.get("reference_images", [])))
             if not files:
                 continue
             local = os.path.join(outdir, str(b["i"]).zfill(3) + "_raw.png")
