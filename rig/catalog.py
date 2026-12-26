@@ -37,7 +37,7 @@ def generate_catalog_thumbnails(job_id: str):
                 files = engine.still.remote(
                     job_id, "lustify", prompt,
                     scenario.get("negative_prompt", "low quality, blur, text, watermark"),
-                    840000 + int(scenario["id"].replace("-", "")), 512, 512
+                    840000 + int(category["id"]) * 100 + int(scenario["index"]), 512, 512
                 )
                 if not files:
                     raise RuntimeError("Comfy returned no thumbnail for " + scenario["id"])
