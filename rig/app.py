@@ -56,7 +56,10 @@ image = (
 def stage(job_id, name, data):
     rec = jobs.get(job_id) or {"stages": []}
     rec.setdefault("stages", []).append({"stage": name, **data})
-    vol.commit()
+    try:
+        vol.commit()
+    except Exception:
+        pass
     jobs[job_id] = rec
 
 def fail(job_id, name, err):
