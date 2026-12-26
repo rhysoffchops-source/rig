@@ -844,19 +844,19 @@ def build():
         work_dir = tempfile.mkdtemp(prefix="rig-vace-request-")
         result = None
         try:
-            update_video_job(job_id, state="running", stage="source_received", detail={
-                "filename": payload.get("source_video_name") or "source-video",
-                "bytes": len(payload.get("source_video") or "") * 3 // 4
-            })
             source_bytes = base64.b64decode((payload.get("source_video") or "").split(",")[-1], validate=True)
             if not source_bytes or len(source_bytes) > 100 * 1024 * 1024:
                 raise ValueError("Source video is empty or exceeds the 100 MB upload limit")
+            update_video_job(job_id, state="running", stage="source_received", detail={
+                "filename": payload.get("source_video_name") or "source-video",
+                "bytes": len(source_bytes)
+            })
             source_path = os.path.join(work_dir, "source-video.mp4")
             with open(source_path, "wb") as handle:
                 handle.write(source_bytes)
             update_video_job(job_id, stage="source_saved", detail={
                 "path": "source-video.mp4", "bytes": len(source_bytes),
-                "input_node": "LoadVideo.file"
+                "next_step": "Decode source frames and upload each motion-preserving segment to ComfyUI LoadVideo.file"
             })
 
             reference_payloads = list(payload.get("style_images") or [])

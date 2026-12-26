@@ -49,9 +49,11 @@ def upload(local, name):
         return json.load(r)["name"]
 
 
-def run_media(wf, timeout=2400):
+def run_media(wf, timeout=2400, progress_callback=None):
     """Run a ComfyUI workflow and return image/video output descriptors."""
     pid = _post("/prompt", {"prompt": wf})["prompt_id"]
+    if progress_callback:
+        progress_callback("comfy_prompt_submitted", {"prompt_id": pid})
     end = time.time() + timeout
     while time.time() < end:
         history = _get("/history/" + pid)

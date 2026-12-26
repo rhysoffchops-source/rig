@@ -243,7 +243,7 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
                 length=model_length,
             )
             if progress_callback:
-                progress_callback("vace_chunk_submitted", {
+                progress_callback("vace_chunk_prepared", {
                     "chunk": chunk_count + 1,
                     "source_video_filename": video_name,
                     "graph_inputs": {
@@ -258,7 +258,10 @@ def generate_video(source_path, prompt, comfy, reference_path=None, strength=0.9
             remaining_time = int(deadline - time.monotonic())
             if remaining_time < 60:
                 raise TimeoutError("VACE generation exceeded the 115-minute job budget")
-            media = comfy_module.run_media(workflow, timeout=min(remaining_time, 2400))
+            media = comfy_module.run_media(
+                workflow, timeout=min(remaining_time, 2400),
+                progress_callback=progress_callback
+            )
             videos = [item for item in media if item.get("media_type") == "video"]
             if not videos:
                 raise RuntimeError("Wan VACE completed without returning a video file")
