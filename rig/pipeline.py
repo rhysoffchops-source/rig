@@ -7,6 +7,8 @@ THRESH = 0.45
 
 @app.function(image=image, volumes={VOL: vol}, timeout=14400)
 def run_job(job_id, spec):
+    # Refresh the shared volume snapshot before resolving newly uploaded character assets.
+    vol.reload()
     e = Engine()
     try:
         base = spec.get("base", "lustify")
