@@ -406,7 +406,7 @@ function applyScenarioToGenerator(s){
  promptField.value=s.prompt||s.positive_prompt||[s.description,s.setting,s.outfit,s.pose,s.expression,s.camera,s.lighting].filter(Boolean).join(', ');
  const ratio=$('generate-form').elements.namedItem('aspect_ratio');if(s.aspect_ratio)ratio.value=s.aspect_ratio;
  $('generate-form').elements.namedItem('kind').value='stills';
- $('generation-status').textContent='Scenario loaded: '+s.title+'. Prompt, saved scenario and character are ready. Press Generate visual.';
+ $('generation-status').textContent='Scenario loaded: '+s.title+'. Prompt and scenario thumbnail reference are preloaded automatically. Press Generate visual.';
  $('generate-form').scrollIntoView({behavior:'smooth',block:'center'});
 }
 async function loadAlbums(preferredId=''){
