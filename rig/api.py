@@ -367,7 +367,7 @@ def status(jid: str):
 @app.function(image=image, volumes={VOL: vol}, timeout=3600, scaledown_window=900)
 @modal.asgi_app()
 def api():
-    _deployment_revision = "rig-api-asgi-health-20261226-02"
+    _deployment_revision = "rig-api-multi-reference-uuid-fix-20261226-03"
     return web
 
 
